@@ -8,7 +8,6 @@ import sys
 import json
 import pickle
 import argparse
-import threading
 import re
 from pathlib import Path
 
@@ -511,18 +510,6 @@ def _run_search(query_vec: np.ndarray, index_data: dict, top_k: int) -> list[dic
     return results
 
 
-def print_results(results: list[dict]):
-    """命令行输出（不变）"""
-    if not results:
-        print("[INFO] 未找到相关图片")
-        return
-    print(f"\n{'─' * 60}")
-    print(f"  搜索结果（共 {len(results)} 条）")
-    print(f"{'─' * 60}")
-    for i, r in enumerate(results, 1):
-        print(f"  [{i:>2}] 相似度: {r['score']:.4f}  {r['filename']}")
-        print(f"       路径: {r['path']}")
-    print(f"{'─' * 60}\n")
 
 
 # ─────────────────────────────────────────────
@@ -739,87 +726,26 @@ def start_web(index_path: str = INDEX_FILE, port: int = FLASK_PORT):
 
 
 # ─────────────────────────────────────────────
-# 命令行交互模式（不变）
-# ─────────────────────────────────────────────
-def interactive_cli(index_path: str):
-    index_data = load_index(index_path)
-    print("\n命令行搜索模式")
-    print("  t <文字>          文字搜图，例如: t 一只猫")
-    print("  i <图片路径>      以图搜图，例如: i /path/to/photo.jpg")
-    print("  q                 退出\n")
-    while True:
-        try:
-            line = input(">>> ").strip()
-        except (EOFError, KeyboardInterrupt):
-            print("\n退出")
-            break
-        if not line:
-            continue
-        if line.lower() == "q":
-            print("退出")
-            break
-        parts = line.split(maxsplit=1)
-        cmd = parts[0].lower()
-        if cmd == "t" and len(parts) > 1:
-            results = search_by_text(parts[1], index_data)
-            print_results(results)
-        elif cmd == "i" and len(parts) > 1:
-            results = search_by_image(parts[1].strip('"').strip("'"), index_data)
-            print_results(results)
-        else:
-            print("[HINT] 使用 t <文字> 或 i <图片路径>，q 退出")
-
-
-# ─────────────────────────────────────────────
 # 入口
 # ─────────────────────────────────────────────
-def main():
-    parser = argparse.ArgumentParser(
-        description="本地图片搜索工具（文搜图 + 以图搜图）",
-        formatter_class=argparse.RawTextHelpFormatter,
-        epilog="""
-使用示例:
-  # 1. 建立索引（首次使用）
-  python image_search.py build --dir ./my_photos
-
-  # 2. 增量更新索引（新增图片后）
-  python image_search.py build --dir ./my_photos
-
-  # 3. 强制重建索引
-  python image_search.py build --dir ./my_photos --force
-
-  # 4. 文字搜图（命令行）
-  python image_search.py search --text "猫咪"
-
-  # 5. 以图搜图（命令行）
-  python image_search.py search --image ./query.jpg
-
-  # 6. 启动 Web 界面
-  python image_search.py web
-
-  # 7. 交互式命令行
-  python image_search.py cli
-""",
-    )
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="本地图片搜索工具")
     sub = parser.add_subparsers(dest="cmd")
 
-    p_build = sub.add_parser("build", help="扫描图片目录，建立/更新索引")
-    p_build.add_argument("--dir", default=DEFAULT_IMAGE_DIR, help="图片目录路径")
-    p_build.add_argument("--index", default=INDEX_FILE, help="索引文件保存路径")
-    p_build.add_argument("--force", action="store_true", help="强制重建索引（忽略已有）")
+    p_build = sub.add_parser("build", help="建立/更新索引")
+    p_build.add_argument("--dir", default=DEFAULT_IMAGE_DIR)
+    p_build.add_argument("--index", default=INDEX_FILE)
+    p_build.add_argument("--force", action="store_true")
 
     p_search = sub.add_parser("search", help="搜索图片")
     p_search.add_argument("--text", help="文字描述搜索")
-    p_search.add_argument("--image", help="以图搜图（本地图片路径）")
-    p_search.add_argument("--index", default=INDEX_FILE, help="索引文件路径")
-    p_search.add_argument("--top-k", type=int, default=TOP_K, help="返回结果数量")
+    p_search.add_argument("--image", help="以图搜图")
+    p_search.add_argument("--index", default=INDEX_FILE)
+    p_search.add_argument("--top-k", type=int, default=TOP_K)
 
     p_web = sub.add_parser("web", help="启动 Web 界面")
-    p_web.add_argument("--index", default=INDEX_FILE, help="索引文件路径")
-    p_web.add_argument("--port", type=int, default=FLASK_PORT, help="端口号")
-
-    p_cli = sub.add_parser("cli", help="交互式命令行模式")
-    p_cli.add_argument("--index", default=INDEX_FILE, help="索引文件路径")
+    p_web.add_argument("--index", default=INDEX_FILE)
+    p_web.add_argument("--port", type=int, default=FLASK_PORT)
 
     args = parser.parse_args()
 
@@ -834,14 +760,17 @@ def main():
             results = search_by_text(args.text, index_data, args.top_k)
         else:
             results = search_by_image(args.image, index_data, args.top_k)
-        print_results(results)
+        if not results:
+            print("[INFO] 未找到相关图片")
+        else:
+            print(f"\n{'─'*60}")
+            print(f"  搜索结果（共 {len(results)} 条）")
+            print(f"{'─'*60}")
+            for i, r in enumerate(results, 1):
+                print(f"  [{i:>2}] 相似度: {r['score']:.4f}  {r['filename']}")
+                print(f"       路径: {r['path']}")
+            print(f"{'─'*60}\n")
     elif args.cmd == "web":
         start_web(args.index, args.port)
-    elif args.cmd == "cli":
-        interactive_cli(args.index)
     else:
-        parser.print_help()
-
-
-if __name__ == "__main__":
-    main()
+        start_web()
