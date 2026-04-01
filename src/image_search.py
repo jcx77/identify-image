@@ -467,7 +467,9 @@ def search_by_text(query: str, index_data: dict, top_k: int = TOP_K) -> list[dic
         results = mmr_select(results, index_data, top_k, MMR_LAMBDA)
 
     # 最终按相似度降序排序，保证输出顺序合理
+    print("排序前:", [(r['filename'], r['score']) for r in results[:5]])
     results.sort(key=lambda x: x['score'], reverse=True)
+    print("排序后:", [(r['filename'], r['score']) for r in results[:5]])
 
     return results[:top_k]
 
