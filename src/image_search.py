@@ -5,10 +5,8 @@
 
 import os
 import sys
-import json
 import pickle
 import argparse
-import re
 from pathlib import Path
 
 # 设置 Hugging Face 镜像（解决国内网络问题）
@@ -240,18 +238,17 @@ def expand_query(query: str) -> list[str]:
 def calc_filename_match_score(filename: str, terms: list[str]) -> float:
     """
     计算文件名与搜索词组的匹配分数（0~1）
-    - 完全匹配（词边界匹配）：1.0
-    - 部分匹配（子串包含）：0.5
+    - 文件名（去扩展名）完全等于搜索词：1.0
+    - 子串包含：0.5
     - 无匹配：0.0
     """
-    filename_lower = filename.lower()
+    name_no_ext = os.path.splitext(filename)[0].lower()
     best_score = 0.0
     for term in terms:
         term_lower = term.lower()
-        # 精确词边界匹配
-        if re.search(r'\b' + re.escape(term_lower) + r'\b', filename_lower):
+        if name_no_ext == term_lower:
             best_score = max(best_score, 1.0)
-        elif term_lower in filename_lower:
+        elif term_lower in name_no_ext:
             best_score = max(best_score, 0.5)
     return best_score
 
@@ -331,27 +328,23 @@ def mmr_select(
 # ─────────────────────────────────────────────
 def search_by_text(query: str, index_data: dict, top_k: int = TOP_K) -> list[dict]:
     """文搜图（优化版）"""
-    print(f"\n[DEBUG] ===== search_by_text 被调用 =====")
-    print(f"[DEBUG] 查询: {query}, top_k: {top_k}")
-    import sys
-    sys.stdout.flush()
     query = query.strip()
     query_len = len(query)
 
     # ========== 动态权重调整 ==========
     if ENABLE_DYNAMIC_WEIGHT:
         if query_len <= 2:
-            visual_weight = 0.8
-            filename_boost = 18.0
+            visual_weight = 1.0
+            filename_boost = 3.0
         elif query_len <= 5:
             visual_weight = 1.0
-            filename_boost = 15.0
+            filename_boost = 2.5
         else:
-            visual_weight = 1.5
-            filename_boost = 10.0
+            visual_weight = 1.0
+            filename_boost = 2.0
     else:
         visual_weight = 1.0
-        filename_boost = 15.0
+        filename_boost = 2.0
 
     # 查询扩展
     expanded_queries = expand_query(query)
@@ -400,12 +393,11 @@ def search_by_text(query: str, index_data: dict, top_k: int = TOP_K) -> list[dic
                 f"{query}的插画",
                 f"包含{query}的图",
                 f"{query}相关的图像",
-                f"{query}",
                 f"有{query}的图",
                 f"{query}的画",
                 f"关于{query}",
             ]
-            weights = [3.0, 2.5, 2.0, 2.0, 1.8, 1.5, 2.5, 1.8, 1.5, 1.3]
+            weights = [3.0, 2.5, 2.0, 2.0, 1.8, 1.5, 1.8, 1.5, 1.3]
 
         if DEBUG_MODE:
             print(f"[DEBUG] 原始查询: {query}")
@@ -426,12 +418,12 @@ def search_by_text(query: str, index_data: dict, top_k: int = TOP_K) -> list[dic
 
                 if path in all_results:
                     all_results[path]['score'] += r['score'] * weight * boost
-                    all_results[path]['count'] += weight
+                    all_results[path]['count'] += weight * boost
                 else:
                     all_results[path] = {
                         'path': path,
                         'score': r['score'] * weight * boost,
-                        'count': weight,
+                        'count': weight * boost,
                         'filename': r['filename']
                     }
 
@@ -453,13 +445,14 @@ def search_by_text(query: str, index_data: dict, top_k: int = TOP_K) -> list[dic
         candidates = results[:min(RERANK_K, len(results))]
         raw_query_vec = encode_text(query, enhance=False)
         reranked = rerank_candidates(raw_query_vec, candidates, index_data)
-        # 更新 score 为视觉相似度 * boost
-        if ENABLE_FILENAME_MATCH_SCORE:
-            for cand in reranked:
-                path = cand['path']
-                match_score = filename_matches.get(path, 0.0)
-                boost = visual_weight + match_score * (filename_boost - visual_weight)
-                cand['score'] = cand['visual_score'] * boost
+        # 融合分数 = 多查询融合分 * 0.3 + 视觉重排分 * 0.7
+        for cand in reranked:
+            path = cand['path']
+            match_score = filename_matches.get(path, 0.0)
+            boost = visual_weight + match_score * (filename_boost - visual_weight)
+            fusion_score = cand['score']  # 多查询融合阶段的分数
+            visual_score = cand['visual_score'] * boost
+            cand['score'] = fusion_score * 0.3 + visual_score * 0.7
         results = reranked
         # ========== 补全 visual_score（仅在未重排序且将使用 MMR 时） ==========
     if not ENABLE_RERANK and ENABLE_MMR:
@@ -469,14 +462,8 @@ def search_by_text(query: str, index_data: dict, top_k: int = TOP_K) -> list[dic
     if ENABLE_MMR and len(results) > top_k:
         results = mmr_select(results, index_data, top_k, MMR_LAMBDA)
 
-    # 最终按相似度降序排序，保证输出顺序合理
-    print("\n" + "="*60)
-    print("排序前:", [(r['filename'], r['score']) for r in results[:5]])
+    # 最终按相似度降序排序
     results.sort(key=lambda x: x['score'], reverse=True)
-    print("排序后:", [(r['filename'], r['score']) for r in results[:5]])
-    print("="*60 + "\n")
-    import sys
-    sys.stdout.flush()
 
     return results[:top_k]
 
@@ -667,19 +654,12 @@ def start_web(index_path: str = INDEX_FILE, port: int = FLASK_PORT):
 
     @app.route("/search/text", methods=["POST"])
     def api_text_search():
-        print("\n[DEBUG] 收到搜索请求")
-        import sys
-        sys.stdout.flush()
         data = request.get_json()
         query = data.get("query", "")
-        print(f"[DEBUG] 查询词: {query}")
-        sys.stdout.flush()
         top_k = int(data.get("top_k", TOP_K))
         t0 = time.time()
         results = search_by_text(query, index_data, top_k)
         elapsed = int((time.time() - t0) * 1000)
-        print(f"[DEBUG] 搜索完成，返回 {len(results)} 条结果")
-        sys.stdout.flush()
         return jsonify({"results": results, "elapsed": elapsed})
 
     @app.route("/search/image", methods=["POST"])

@@ -16,7 +16,7 @@ os.environ["HF_HUB_ENDPOINT"] = "https://hf-mirror.com"
 
 # 配置
 INDEX_FILE = "pkl/image_index.pkl"
-PORT = 5000
+PORT = 5002
 URL = f"http://127.0.0.1:{PORT}"
 
 
