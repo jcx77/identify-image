@@ -29,11 +29,11 @@ INDEX_FILE = "image_index.pkl"         # 索引文件路径
 
 # 模型选择（根据需求选择）
 # 选项1：中文 CLIP Huge（最强中文理解，但需要更多内存和时间）
-MODEL_NAME = "OFA-Sys/chinese-clip-vit-huge-patch14"
+# MODEL_NAME = "OFA-Sys/chinese-clip-vit-huge-patch14"
 # 选项2：中文 CLIP Large（中文理解较好，推荐）
 #MODEL_NAME = "OFA-Sys/chinese-clip-vit-large-patch14"
 # 选项3：OpenAI CLIP Large（稳定，多语言支持）
-# MODEL_NAME = "openai/clip-vit-large-patch14"
+MODEL_NAME = "openai/clip-vit-large-patch14"
 # 选项4：OpenAI CLIP Base（更快，内存占用小）
 # MODEL_NAME = "openai/clip-vit-base-patch32"
 
@@ -64,6 +64,44 @@ SYNONYMS = {
     "车": ["汽车", "车辆", "轿车"],
     "食物": ["美食", "食品", "吃的"],
     "动物": ["动物们", "生物", "小动物"],
+}
+
+# 中英翻译词典（OpenAI CLIP 对英文理解更好）
+CN_TO_EN = {
+    "手指": "finger",
+    "日历": "calendar",
+    "章鱼": "octopus",
+    "乌贼": "squid",
+    "天": "sky",
+    "地": "ground",
+    "莺": "oriole",
+    "燕": "swallow",
+    "鸟": "bird",
+    "人": "person",
+    "飞蛾": "moth",
+    "果实": "fruit",
+    "女娲": "Nuwa",
+    "云": "cloud",
+    "星": "star",
+    "春": "spring",
+    "夏": "summer",
+    "秋": "autumn",
+    "冬": "winter",
+    "梅": "plum blossom",
+    "兰": "orchid",
+    "竹": "bamboo",
+    "菊": "chrysanthemum",
+    "翻译": "translation",
+    "花": "flower",
+    "梭子鱼": "barracuda",
+    "猫": "cat",
+    "狗": "dog",
+    "兔子": "rabbit",
+    "树": "tree",
+    "房子": "house",
+    "车": "car",
+    "食物": "food",
+    "动物": "animal",
 }
 
 # 权重配置（可根据实际效果调整）
@@ -124,9 +162,9 @@ def encode_images(image_paths: list[str]) -> np.ndarray:
 
             # L2 归一化
             vec = torch.nn.functional.normalize(vec, p=2, dim=-1)
-            # 转换为 numpy，去掉 batch 维度
-            vec_np = vec.cpu().numpy().astype("float32")[0]
-            vectors.append(vec_np)
+            # 转换为 numpy，保持 2D 形状 (1, D)
+            vec_np = vec.cpu().numpy().astype("float32")
+            vectors.append(vec_np[0])  # 只取第一个元素，但保持 1D
         except (UnidentifiedImageError, OSError, Exception) as e:
             print(f"[WARN] 跳过损坏图片: {path}  ({e})")
             failed.append(path)
@@ -288,6 +326,14 @@ def expand_query(query: str) -> list[str]:
     """
     expanded = [query]
 
+    # 添加英文翻译（OpenAI CLIP 对英文理解更好）
+    for cn, en in CN_TO_EN.items():
+        if cn in query:
+            expanded.append(query.replace(cn, en))
+            # 如果查询就是这个词，直接添加英文
+            if query == cn:
+                expanded.append(en)
+
     # 添加同义词
     for key, synonyms in SYNONYMS.items():
         if key in query:
@@ -435,6 +481,16 @@ def _run_search(query_vec: np.ndarray, index_data: dict, top_k: int) -> list[dic
     """执行向量检索，返回结果列表（含路径、相似度分数）。"""
     faiss_index = index_data["faiss_index"]
     paths = index_data["paths"]
+
+    # 确保 query_vec 是 2D 数组
+    if query_vec.ndim == 1:
+        query_vec = query_vec.reshape(1, -1)
+
+    # 调试信息：检查维度匹配
+    if query_vec.shape[1] != faiss_index.d:
+        print(f"[ERROR] 维度不匹配: query_vec={query_vec.shape[1]}, index={faiss_index.d}")
+        print(f"[HINT] 请重新构建索引: python image_search.py build --dir <图片目录> --force")
+        raise ValueError(f"查询向量维度 {query_vec.shape[1]} 与索引维度 {faiss_index.d} 不匹配")
 
     k = min(top_k, len(paths))
     scores, indices = faiss_index.search(query_vec, k)
