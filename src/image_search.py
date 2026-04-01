@@ -710,8 +710,7 @@ def main():
     parser = argparse.ArgumentParser(
         description="本地图片搜索工具（文搜图 + 以图搜图）",
         formatter_class=argparse.RawTextHelpFormatter,
-        epilog="""..."""
-                epilog="""
+        epilog="""
 使用示例:
   # 1. 建立索引（首次使用）
   python image_search.py build --dir ./my_photos
