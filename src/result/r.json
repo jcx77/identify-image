@@ -1,0 +1,105 @@
+{
+    "elapsed": 985,
+    "results": [
+        {
+            "filename": "\u80cc\u666f.png",
+            "path": "D:\\test\\\u80cc\u666f.png",
+            "score": 0.0708291083574295
+        },
+        {
+            "filename": "\u68ad\u5b50\u9c7c.png",
+            "path": "D:\\test\\\u68ad\u5b50\u9c7c.png",
+            "score": -0.017275314778089523
+        },
+        {
+            "filename": "\u5929\u9ad8\u4e91\u6de1.png",
+            "path": "D:\\test\\\u5929\u9ad8\u4e91\u6de1.png",
+            "score": 0.0008257478475570679
+        },
+        {
+            "filename": "\u624b\u6307.png",
+            "path": "D:\\test\\\u624b\u6307.png",
+            "score": 0.030136296525597572
+        },
+        {
+            "filename": "\u6df1\u6811.png",
+            "path": "D:\\test\\\u6df1\u6811.png",
+            "score": 0.04746081680059433
+        },
+        {
+            "filename": "\u592a\u9633.png",
+            "path": "D:\\test\\\u592a\u9633.png",
+            "score": 0.006442319601774216
+        },
+        {
+            "filename": "ai-generated-1773752981225.png",
+            "path": "D:\\test\\ai-generated-1773752981225.png",
+            "score": 0.023364385589957237
+        },
+        {
+            "filename": "\u8df3\u821e.png",
+            "path": "D:\\test\\\u8df3\u821e.png",
+            "score": 0.04182520508766174
+        },
+        {
+            "filename": "\u83ba\u6b4c\u71d5\u821e.png",
+            "path": "D:\\test\\\u83ba\u6b4c\u71d5\u821e.png",
+            "score": -0.004543407820165157
+        },
+        {
+            "filename": "\u7fa4\u661f\u95ea\u70c1.png",
+            "path": "D:\\test\\\u7fa4\u661f\u95ea\u70c1.png",
+            "score": 0.023618223145604134
+        },
+        {
+            "filename": "\u79cb\u9ad8\u6c14\u723d.png",
+            "path": "D:\\test\\\u79cb\u9ad8\u6c14\u723d.png",
+            "score": -0.00018590688705444336
+        },
+        {
+            "filename": "\u5973\u5a32\u9020\u4eba.png",
+            "path": "D:\\test\\\u5973\u5a32\u9020\u4eba.png",
+            "score": 0.03557886183261871
+        },
+        {
+            "filename": "\u7ae0\u9c7c\u4e4c\u8d3c.png",
+            "path": "D:\\test\\\u7ae0\u9c7c\u4e4c\u8d3c.png",
+            "score": 0.029786501079797745
+        },
+        {
+            "filename": "\u519c\u4eba.png",
+            "path": "D:\\test\\\u519c\u4eba.png",
+            "score": 0.0352199487388134
+        },
+        {
+            "filename": "\u65e5\u5386.png",
+            "path": "D:\\test\\\u65e5\u5386.png",
+            "score": -0.03140004351735115
+        },
+        {
+            "filename": "\u5154\u5b50.png",
+            "path": "D:\\test\\\u5154\u5b50.png",
+            "score": 0.015660889446735382
+        },
+        {
+            "filename": "\u5929.png",
+            "path": "D:\\test\\\u5929.png",
+            "score": 0.029155578464269638
+        },
+        {
+            "filename": "\u4e0b\u96e8.png",
+            "path": "D:\\test\\\u4e0b\u96e8.png",
+            "score": 0.02039260044693947
+        },
+        {
+            "filename": "\u6210\u8bed.png",
+            "path": "D:\\test\\\u6210\u8bed.png",
+            "score": 0.013575034216046333
+        },
+        {
+            "filename": "\u634f\u6ce5\u4eba.png",
+            "path": "D:\\test\\\u634f\u6ce5\u4eba.png",
+            "score": 0.02296064794063568
+        }
+    ]
+}
