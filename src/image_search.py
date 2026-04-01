@@ -34,7 +34,7 @@ MODEL_NAME = "OFA-Sys/chinese-clip-vit-huge-patch14"
 
 SUPPORTED_EXT = {".jpg", ".jpeg", ".png", ".webp"}
 TOP_K = 10
-FLASK_PORT = 5000
+FLASK_PORT = 5002
 
 # 搜索增强配置
 ENABLE_MULTI_QUERY = True
@@ -332,6 +332,10 @@ def mmr_select(
 # ─────────────────────────────────────────────
 def search_by_text(query: str, index_data: dict, top_k: int = TOP_K) -> list[dict]:
     """文搜图（优化版）"""
+    print(f"\n[DEBUG] ===== search_by_text 被调用 =====")
+    print(f"[DEBUG] 查询: {query}, top_k: {top_k}")
+    import sys
+    sys.stdout.flush()
     query = query.strip()
     query_len = len(query)
 
@@ -467,9 +471,13 @@ def search_by_text(query: str, index_data: dict, top_k: int = TOP_K) -> list[dic
         results = mmr_select(results, index_data, top_k, MMR_LAMBDA)
 
     # 最终按相似度降序排序，保证输出顺序合理
+    print("\n" + "="*60)
     print("排序前:", [(r['filename'], r['score']) for r in results[:5]])
     results.sort(key=lambda x: x['score'], reverse=True)
     print("排序后:", [(r['filename'], r['score']) for r in results[:5]])
+    print("="*60 + "\n")
+    import sys
+    sys.stdout.flush()
 
     return results[:top_k]
 
@@ -632,6 +640,27 @@ function setStatus(msg) { document.getElementById('status').textContent = msg; }
 """
 
 
+def kill_port(port: int):
+    """关闭占用指定端口的所有进程"""
+    import subprocess
+    try:
+        result = subprocess.run(
+            f'netstat -ano | findstr :{port}',
+            shell=True, capture_output=True, text=True
+        )
+        pids = set()
+        for line in result.stdout.splitlines():
+            parts = line.split()
+            if len(parts) >= 5 and 'LISTENING' in line:
+                pids.add(parts[-1])
+        for pid in pids:
+            subprocess.run(f'taskkill /PID {pid} /F', shell=True,
+                           capture_output=True)
+            print(f"[INFO] 已关闭占用端口 {port} 的进程 PID={pid}")
+    except Exception as e:
+        print(f"[WARN] 清理端口失败: {e}")
+
+
 def start_web(index_path: str = INDEX_FILE, port: int = FLASK_PORT):
     try:
         from flask import Flask, request, jsonify, send_file
@@ -639,6 +668,8 @@ def start_web(index_path: str = INDEX_FILE, port: int = FLASK_PORT):
     except ImportError:
         print("[ERROR] 请安装 flask: pip install flask")
         sys.exit(1)
+
+    kill_port(port)
 
     app = Flask(__name__)
     index_data = load_index(index_path)
@@ -649,12 +680,19 @@ def start_web(index_path: str = INDEX_FILE, port: int = FLASK_PORT):
 
     @app.route("/search/text", methods=["POST"])
     def api_text_search():
+        print("\n[DEBUG] 收到搜索请求")
+        import sys
+        sys.stdout.flush()
         data = request.get_json()
         query = data.get("query", "")
+        print(f"[DEBUG] 查询词: {query}")
+        sys.stdout.flush()
         top_k = int(data.get("top_k", TOP_K))
         t0 = time.time()
         results = search_by_text(query, index_data, top_k)
         elapsed = int((time.time() - t0) * 1000)
+        print(f"[DEBUG] 搜索完成，返回 {len(results)} 条结果")
+        sys.stdout.flush()
         return jsonify({"results": results, "elapsed": elapsed})
 
     @app.route("/search/image", methods=["POST"])
