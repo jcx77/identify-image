@@ -1,0 +1,16 @@
+# 索引文件
+*.pkl
+src/pkl/
+
+# Python
+__pycache__/
+*.py[cod]
+*.so
+
+# 虚拟环境
+venv/
+env/
+
+# IDE
+.vscode/
+.idea/

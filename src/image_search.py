@@ -662,11 +662,24 @@ def start_web(index_path: str = INDEX_FILE, port: int = FLASK_PORT):
     @app.route("/img")
     def serve_image():
         path = request.args.get("path", "")
+        if not path:
+            return "not found", 404
+        # 规范化路径以处理 Windows 路径问题
+        path = os.path.normpath(path)
         if not os.path.exists(path):
             return "not found", 404
         if path not in index_data["paths"]:
             return "forbidden", 403
-        return send_file(path)
+        # 根据文件扩展名自动判断 MIME 类型
+        ext = os.path.splitext(path)[1].lower()
+        mime_map = {
+            '.jpg': 'image/jpeg',
+            '.jpeg': 'image/jpeg',
+            '.png': 'image/png',
+            '.webp': 'image/webp'
+        }
+        mimetype = mime_map.get(ext, 'image/jpeg')
+        return send_file(path, mimetype=mimetype)
 
     print(f"\n[INFO] Web 界面已启动: http://127.0.0.1:{port}")
     print("[INFO] 按 Ctrl+C 退出\n")
