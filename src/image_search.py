@@ -60,12 +60,12 @@ SYNONYMS = {
 }
 
 # ========== 优化配置 ==========
-ENABLE_DYNAMIC_WEIGHT = True        # 动态权重调整
+ENABLE_DYNAMIC_WEIGHT = True  # 动态权重调整
 ENABLE_FILENAME_MATCH_SCORE = True  # 精细化文件名匹配
-ENABLE_RERANK = True                # 重排序
-ENABLE_MMR = True                   # MMR多样性控制
-RERANK_K = 50                       # 重排序候选数（建议为最终TOP_K的3~5倍）
-MMR_LAMBDA = 0.7                    # MMR相关性权重（0~1，值越大越相关）
+ENABLE_RERANK = True  # 重排序
+ENABLE_MMR = True  # MMR多样性控制
+RERANK_K = 50  # 重排序候选数（建议为最终TOP_K的3~5倍）
+MMR_LAMBDA = 0.7  # MMR相关性权重（0~1，值越大越相关）
 # ==============================
 
 # ─────────────────────────────────────────────
@@ -74,6 +74,7 @@ MMR_LAMBDA = 0.7                    # MMR相关性权重（0~1，值越大越相
 _model = None
 _processor = None
 _device = None
+
 
 def get_model():
     global _model, _processor, _device
@@ -89,6 +90,7 @@ def get_model():
         _model.eval()
         print("[INFO] 模型加载完成")
     return _model, _processor, _device
+
 
 # ─────────────────────────────────────────────
 # 特征提取（不变）
@@ -121,6 +123,7 @@ def encode_images(image_paths: list[str]) -> np.ndarray:
             failed.append(path)
     return np.array(vectors, dtype="float32"), failed
 
+
 def encode_text(text: str, enhance: bool = True) -> np.ndarray:
     """文本编码"""
     import torch
@@ -143,6 +146,7 @@ def encode_text(text: str, enhance: bool = True) -> np.ndarray:
     vec = torch.nn.functional.normalize(vec, p=2, dim=-1)
     return vec.cpu().numpy().astype("float32")
 
+
 # ─────────────────────────────────────────────
 # 索引管理（添加 path_to_idx 映射）
 # ─────────────────────────────────────────────
@@ -153,6 +157,7 @@ def scan_images(folder: str) -> list[str]:
         paths.extend(folder.rglob(f"*{ext}"))
         paths.extend(folder.rglob(f"*{ext.upper()}"))
     return [str(p.resolve()) for p in paths]
+
 
 def build_index(folder: str, index_path: str = INDEX_FILE, force: bool = False):
     import faiss
@@ -196,6 +201,7 @@ def build_index(folder: str, index_path: str = INDEX_FILE, force: bool = False):
     print(f"[INFO] 索引已保存到 {index_path}，共 {len(all_paths_indexed)} 条")
     return index_data
 
+
 def load_index(index_path: str = INDEX_FILE):
     import faiss
     if not os.path.exists(index_path):
@@ -214,6 +220,7 @@ def load_index(index_path: str = INDEX_FILE):
     print(f"[INFO] 已加载索引，共 {len(data['paths'])} 条记录")
     return data
 
+
 # ─────────────────────────────────────────────
 # 查询预处理（同义词扩展）
 # ─────────────────────────────────────────────
@@ -228,6 +235,7 @@ def expand_query(query: str) -> list[str]:
             if pattern in query:
                 expanded.append(query.replace(pattern, replacement))
     return list(set(expanded))
+
 
 # ========== 新增：精细化文件名匹配评分 ==========
 def calc_filename_match_score(filename: str, terms: list[str]) -> float:
@@ -247,16 +255,13 @@ def calc_filename_match_score(filename: str, terms: list[str]) -> float:
         elif term_lower in filename_lower:
             best_score = max(best_score, 0.5)
     return best_score
+
+
 # =============================================
 
 # ========== 新增：重排序（Re-ranking） ==========
 def rerank_candidates(query_vec: np.ndarray, candidates: list[dict], index_data: dict) -> list[dict]:
-    """
-    对候选列表使用原始查询向量重新计算视觉相似度（纯视觉）
-    输入：candidates 列表（每个包含 path, score, filename 等）
-    输出：按新视觉分数排序的列表
-    """
-    # 获取路径到向量的映射
+    """返回每个候选新增 visual_score 字段的列表"""
     path_to_idx = index_data.get("path_to_idx", {})
     vectors = index_data["vectors"]
     reranked = []
@@ -264,30 +269,26 @@ def rerank_candidates(query_vec: np.ndarray, candidates: list[dict], index_data:
         path = cand["path"]
         idx = path_to_idx.get(path)
         if idx is not None:
-            # 直接使用已有向量计算点积（余弦相似度）
             vec = vectors[idx]
             sim = float(np.dot(query_vec.flatten(), vec))
         else:
-            # 降级：保持原分数
-            sim = cand["score"]
-        reranked.append((cand, sim))
-    # 按视觉相似度降序排序
+            sim = cand["score"]  # 降级
+        new_cand = cand.copy()
+        new_cand["visual_score"] = sim
+        reranked.append((new_cand, sim))
     reranked.sort(key=lambda x: x[1], reverse=True)
     return [cand for cand, _ in reranked]
+
+
 # =============================================
 
 # ========== 新增：MMR多样性选择 ==========
 def mmr_select(
-    candidates: list[dict],
-    index_data: dict,
-    top_k: int,
-    lambda_val: float = 0.7
+        candidates: list[dict],
+        index_data: dict,
+        top_k: int,
+        lambda_val: float = 0.7
 ) -> list[dict]:
-    """
-    最大边际相关性（MMR）选择
-    :param candidates: 按相关性排序的候选列表（已包含 score 字段）
-    :param lambda_val: 相关性权重（0~1），越大越注重相关，越小越注重多样性
-    """
     if len(candidates) <= top_k:
         return candidates
 
@@ -297,7 +298,6 @@ def mmr_select(
     selected = []
     remaining = candidates.copy()
 
-    # 第一个选相关性最高的
     if remaining:
         selected.append(remaining.pop(0))
 
@@ -305,9 +305,9 @@ def mmr_select(
         best_idx = -1
         best_mmr = -float('inf')
         for i, cand in enumerate(remaining):
-            # 与查询的相关性
-            sim_q = cand["score"]
-            # 与已选结果的最大相似度
+            # 优先使用视觉相似度作为相关性分数
+            sim_q = cand.get('visual_score', cand['score'])
+            # 与已选结果的最大视觉相似度
             max_sim_s = 0.0
             if selected:
                 cand_vec = vectors[path_to_idx[cand["path"]]]
@@ -323,6 +323,8 @@ def mmr_select(
         if best_idx != -1:
             selected.append(remaining.pop(best_idx))
     return selected
+
+
 # =============================================
 
 # ─────────────────────────────────────────────
@@ -445,25 +447,27 @@ def search_by_text(query: str, index_data: dict, top_k: int = TOP_K) -> list[dic
 
     # ========== 重排序（Re-ranking） ==========
     if ENABLE_RERANK and len(results) > 0:
-        # 获取初始前 RERANK_K 个候选
         candidates = results[:min(RERANK_K, len(results))]
-        # 使用原始查询向量（未增强）进行重排序
         raw_query_vec = encode_text(query, enhance=False)
         reranked = rerank_candidates(raw_query_vec, candidates, index_data)
-        # 重排序后，重新计算文件名匹配提升（可选，保持一致性）
+        # 更新 score 为视觉相似度 * boost
         if ENABLE_FILENAME_MATCH_SCORE:
             for cand in reranked:
                 path = cand['path']
                 match_score = filename_matches.get(path, 0.0)
                 boost = visual_weight + match_score * (filename_boost - visual_weight)
-                cand['score'] = cand.get('visual_score', cand['score']) * boost  # 此处visual_score为纯视觉分，暂用原分
+                cand['score'] = cand['visual_score'] * boost
         results = reranked
-
+        # ========== 补全 visual_score（仅在未重排序且将使用 MMR 时） ==========
+    if not ENABLE_RERANK and ENABLE_MMR:
+        for r in results:
+            r['visual_score'] = r['score']  # 使用 boost 后的分数作为视觉分（降级）
     # ========== MMR多样性控制 ==========
     if ENABLE_MMR and len(results) > top_k:
         results = mmr_select(results, index_data, top_k, MMR_LAMBDA)
 
     return results[:top_k]
+
 
 def search_by_image(image_path: str, index_data: dict, top_k: int = TOP_K) -> list[dict]:
     """以图搜图（不变）"""
@@ -474,6 +478,7 @@ def search_by_image(image_path: str, index_data: dict, top_k: int = TOP_K) -> li
     if vecs.ndim == 1:
         vecs = vecs.reshape(1, -1)
     return _run_search(vecs, index_data, top_k)
+
 
 def _run_search(query_vec: np.ndarray, index_data: dict, top_k: int) -> list[dict]:
     faiss_index = index_data["faiss_index"]
@@ -491,18 +496,20 @@ def _run_search(query_vec: np.ndarray, index_data: dict, top_k: int) -> list[dic
         })
     return results
 
+
 def print_results(results: list[dict]):
     """命令行输出（不变）"""
     if not results:
         print("[INFO] 未找到相关图片")
         return
-    print(f"\n{'─'*60}")
+    print(f"\n{'─' * 60}")
     print(f"  搜索结果（共 {len(results)} 条）")
-    print(f"{'─'*60}")
+    print(f"{'─' * 60}")
     for i, r in enumerate(results, 1):
         print(f"  [{i:>2}] 相似度: {r['score']:.4f}  {r['filename']}")
         print(f"       路径: {r['path']}")
-    print(f"{'─'*60}\n")
+    print(f"{'─' * 60}\n")
+
 
 # ─────────────────────────────────────────────
 # Flask Web 界面（不变）
@@ -618,6 +625,7 @@ function setStatus(msg) { document.getElementById('status').textContent = msg; }
 </html>
 """
 
+
 def start_web(index_path: str = INDEX_FILE, port: int = FLASK_PORT):
     try:
         from flask import Flask, request, jsonify, send_file
@@ -685,6 +693,7 @@ def start_web(index_path: str = INDEX_FILE, port: int = FLASK_PORT):
     print("[INFO] 按 Ctrl+C 退出\n")
     app.run(host="127.0.0.1", port=port, debug=False)
 
+
 # ─────────────────────────────────────────────
 # 命令行交互模式（不变）
 # ─────────────────────────────────────────────
@@ -715,6 +724,7 @@ def interactive_cli(index_path: str):
             print_results(results)
         else:
             print("[HINT] 使用 t <文字> 或 i <图片路径>，q 退出")
+
 
 # ─────────────────────────────────────────────
 # 入口
@@ -787,6 +797,7 @@ def main():
         interactive_cli(args.index)
     else:
         parser.print_help()
+
 
 if __name__ == "__main__":
     main()
