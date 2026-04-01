@@ -466,7 +466,11 @@ def search_by_text(query: str, index_data: dict, top_k: int = TOP_K) -> list[dic
     if ENABLE_MMR and len(results) > top_k:
         results = mmr_select(results, index_data, top_k, MMR_LAMBDA)
 
+    # 最终按相似度降序排序，保证输出顺序合理
+    results.sort(key=lambda x: x['score'], reverse=True)
+
     return results[:top_k]
+
 
 
 def search_by_image(image_path: str, index_data: dict, top_k: int = TOP_K) -> list[dict]:
