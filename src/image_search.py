@@ -24,7 +24,7 @@ DEFAULT_IMAGE_DIR = "./images"
 INDEX_FILE = "pkl/image_index.pkl"
 
 # 模型选择
-MODEL_NAME = "laion/CLIP-ViT-H-14-laion2B-s32B-b79K"
+MODEL_NAME = "laion/CLIP-ViT-L-14-laion2B-s32B-b82K"
 # MODEL_NAME = "OFA-Sys/chinese-clip-vit-huge-patch14"
 # MODEL_NAME = "google/siglip-so400m-patch14-384"  # 需要 pip install sentencepiece protobuf
 # MODEL_NAME = "OFA-Sys/chinese-clip-vit-large-patch14"
@@ -41,7 +41,7 @@ ENABLE_QUERY_ENHANCE = True
 DEBUG_MODE = False
 IMAGE_STYLE = "mixed"
 
-# 同义词词典
+# 同义词词典（中文）
 SYNONYMS = {
     "兔子": ["兔", "小兔", "野兔", "兔兔"],
     "猫": ["猫咪", "小猫", "猫猫", "喵"],
@@ -56,6 +56,28 @@ SYNONYMS = {
     "车": ["汽车", "车辆", "轿车"],
     "食物": ["美食", "食品", "吃的"],
     "动物": ["动物们", "生物", "小动物"],
+}
+
+# 英文同义词词典（翻译后用于扩展）
+SYNONYMS_EN = {
+    "rabbit": ["bunny", "hare"],
+    "cat": ["kitten", "kitty", "feline"],
+    "dog": ["puppy", "canine", "doggy"],
+    "person": ["people", "human", "figure", "portrait"],
+    "landscape": ["scenery", "nature", "view"],
+    "house": ["building", "architecture", "home"],
+    "girl": ["woman", "lady", "female"],
+    "boy": ["man", "male", "guy"],
+    "flower": ["blossom", "floral"],
+    "tree": ["plant", "vegetation"],
+    "car": ["vehicle", "automobile"],
+    "food": ["meal", "dish", "cuisine"],
+    "animal": ["creature", "wildlife"],
+    "bird": ["avian"],
+    "fish": ["aquatic"],
+    "mountain": ["hill", "peak"],
+    "ocean": ["sea", "water"],
+    "sky": ["cloud", "heaven"],
 }
 
 # ========== 优化配置 ==========
@@ -86,10 +108,10 @@ def get_model():
             _device = "cuda" if torch.cuda.is_available() else "cpu"
             print(f"[INFO] 加载 OpenCLIP 模型: {MODEL_NAME}")
             print(f"[INFO] 设备: {_device}")
-            # laion/CLIP-ViT-H-14-laion2B-s32B-b79K -> ViT-H-14 + laion2b_s32b_b79k
+            # laion/CLIP-ViT-L-14-laion2B-s32B-b82K -> ViT-L-14 + laion2b_s32b_b82k
             _model, _, _processor = open_clip.create_model_and_transforms(
-                'ViT-H-14',
-                pretrained='laion2b_s32b_b79k',
+                'ViT-L-14',
+                pretrained='laion2b_s32b_b82k',
                 device=_device
             )
             _model.eval()
@@ -167,7 +189,7 @@ def encode_text(text: str, enhance: bool = True) -> np.ndarray:
             enhanced_text = f"a photo of {text}"
         else:
             enhanced_text = text
-        tokenizer = open_clip.get_tokenizer('ViT-H-14')
+        tokenizer = open_clip.get_tokenizer('ViT-L-14')
         text_tokens = tokenizer([enhanced_text]).to(device)
         with torch.no_grad():
             text_features = model.encode_text(text_tokens)
@@ -269,10 +291,41 @@ def load_index(index_path: str = INDEX_FILE):
 
 
 # ─────────────────────────────────────────────
+# 中文→英文翻译（离线降级）
+# ─────────────────────────────────────────────
+_translation_cache = {}
+
+
+def _contains_chinese(text: str) -> bool:
+    return any('\u4e00' <= ch <= '\u9fff' for ch in text)
+
+
+def translate_to_english(text: str) -> str:
+    """中文翻译为英文，失败时返回原文"""
+    if not _contains_chinese(text):
+        return text
+    if text in _translation_cache:
+        return _translation_cache[text]
+    try:
+        from deep_translator import MyMemoryTranslator
+        result = MyMemoryTranslator(source='zh-CN', target='en-US').translate(text)
+        if result:
+            # 去掉翻译结果末尾可能带的句号
+            result = result.rstrip('.')
+            _translation_cache[text] = result
+            print(f"[INFO] 翻译: {text} -> {result}")
+            return result
+    except Exception as e:
+        print(f"[WARN] 翻译失败，使用原文: {text} ({e})")
+    return text
+
+
+# ─────────────────────────────────────────────
 # 查询预处理（同义词扩展）
 # ─────────────────────────────────────────────
 def expand_query(query: str) -> list[str]:
     expanded = [query]
+    # 中文同义词扩展
     for key, synonyms in SYNONYMS.items():
         if key in query:
             for syn in synonyms:
@@ -281,6 +334,12 @@ def expand_query(query: str) -> list[str]:
         for pattern, replacement in [("的", ""), ("一只", ""), ("一个", ""), ("一张", "")]:
             if pattern in query:
                 expanded.append(query.replace(pattern, replacement))
+    # 英文同义词扩展（对翻译后的英文查询）
+    query_lower = query.lower()
+    for key, synonyms in SYNONYMS_EN.items():
+        if key in query_lower:
+            for syn in synonyms:
+                expanded.append(query_lower.replace(key, syn))
     return list(set(expanded))
 
 
@@ -381,6 +440,9 @@ def search_by_text(query: str, index_data: dict, top_k: int = TOP_K) -> list[dic
     query = query.strip()
     query_len = len(query)
 
+    # ========== 翻译中文查询为英文 ==========
+    query_en = translate_to_english(query)
+
     # ========== 动态权重调整 ==========
     if ENABLE_DYNAMIC_WEIGHT:
         if query_len <= 2:
@@ -396,9 +458,11 @@ def search_by_text(query: str, index_data: dict, top_k: int = TOP_K) -> list[dic
         visual_weight = 1.0
         filename_boost = 2.0
 
-    # 查询扩展
+    # 查询扩展（中文原文 + 英文翻译都扩展）
     expanded_queries = expand_query(query)
-    search_terms = expanded_queries
+    if query_en != query:
+        expanded_queries.extend(expand_query(query_en))
+    search_terms = list(set(expanded_queries))
 
     # ========== 精细化文件名匹配 ==========
     filename_matches = {}  # path -> match_score
@@ -415,42 +479,39 @@ def search_by_text(query: str, index_data: dict, top_k: int = TOP_K) -> list[dic
             if any(term.lower() in filename.lower() for term in search_terms):
                 filename_matches[path] = 1.0
 
-    # 多查询融合（保持原有逻辑，但权重使用动态值）
+    # 多查询融合（使用英文模板匹配英文CLIP模型）
     if ENABLE_MULTI_QUERY:
-        # 根据图片风格生成查询变体（不变）
         if IMAGE_STYLE == "illustration":
             queries = [
-                f"{query}",
-                f"{query}的插画",
-                f"{query}的绘画",
-                f"一幅{query}的画",
-                f"{query}的卡通图",
+                query_en,
+                f"an illustration of {query_en}",
+                f"a drawing of {query_en}",
+                f"a painting of {query_en}",
+                f"a cartoon of {query_en}",
             ]
-            weights = [2.0, 1.5, 1.5, 1.2, 1.2]
+            weights = [2.5, 2.0, 1.8, 1.5, 1.5]
         elif IMAGE_STYLE == "photo":
             queries = [
-                query,
-                f"一张{query}的照片",
-                f"{query}图片",
-                f"{query}的摄影作品",
+                query_en,
+                f"a photo of {query_en}",
+                f"a photograph of {query_en}",
+                f"a picture of {query_en}",
             ]
-            weights = [2.0, 1.5, 1.2, 1.0]
+            weights = [2.5, 2.0, 1.5, 1.2]
         else:  # mixed
             queries = [
-                f"{query}",
-                f"{query}的图片",
-                f"一张{query}的照片",
-                f"{query}的插画",
-                f"包含{query}的图",
-                f"{query}相关的图像",
-                f"有{query}的图",
-                f"{query}的画",
-                f"关于{query}",
+                query_en,
+                f"a photo of {query_en}",
+                f"an image of {query_en}",
+                f"a picture of {query_en}",
+                f"an illustration of {query_en}",
+                f"a drawing of {query_en}",
             ]
-            weights = [3.0, 2.5, 2.0, 2.0, 1.8, 1.5, 1.8, 1.5, 1.3]
+            weights = [3.0, 2.5, 2.0, 1.8, 1.5, 1.5]
 
         if DEBUG_MODE:
             print(f"[DEBUG] 原始查询: {query}")
+            print(f"[DEBUG] 翻译查询: {query_en}")
             print(f"[DEBUG] 扩展查询: {expanded_queries}")
             print(f"[DEBUG] 查询变体: {queries}")
 
@@ -487,13 +548,13 @@ def search_by_text(query: str, index_data: dict, top_k: int = TOP_K) -> list[dic
             r['score'] = r['score'] / r['count']
             del r['count']
     else:
-        query_vec = encode_text(query, enhance=ENABLE_QUERY_ENHANCE)
+        query_vec = encode_text(query_en, enhance=ENABLE_QUERY_ENHANCE)
         results = _run_search(query_vec, index_data, top_k)
 
     # ========== 重排序（Re-ranking） ==========
     if ENABLE_RERANK and len(results) > 0:
         candidates = results[:min(RERANK_K, len(results))]
-        raw_query_vec = encode_text(query, enhance=False)
+        raw_query_vec = encode_text(query_en, enhance=False)
         reranked = rerank_candidates(raw_query_vec, candidates, index_data)
         # 融合分数 = 多查询融合分 * 0.3 + 视觉重排分 * 0.7
         for cand in reranked:
@@ -573,14 +634,21 @@ HTML_TEMPLATE = """<!DOCTYPE html>
   button.btn { padding: 8px 20px; background: #1a1a2e; color: #fff; border: none; border-radius: 6px; cursor: pointer; font-size: 1rem; }
   button.btn:hover { background: #16213e; }
   .results { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 16px; }
-  .card { background: #fff; border-radius: 8px; overflow: hidden; box-shadow: 0 1px 4px rgba(0,0,0,.1); }
+  .card { background: #fff; border-radius: 8px; overflow: hidden; box-shadow: 0 1px 4px rgba(0,0,0,.1); position: relative; }
   .card img { width: 100%; height: 160px; object-fit: cover; display: block; }
   .card-body { padding: 8px 10px; font-size: 0.8rem; color: #555; }
+  .card-checkbox { position: absolute; top: 8px; left: 8px; width: 20px; height: 20px; cursor: pointer; }
   .score { font-weight: bold; color: #1a1a2e; }
   .fname { word-break: break-all; margin-top: 2px; }
   .empty { text-align: center; padding: 40px; color: #999; }
   #status { color: #888; font-size: 0.9rem; margin-top: 8px; }
   .pane { display: none; } .pane.active { display: block; }
+  .batch-actions { background: #fff; border-radius: 8px; padding: 12px 20px; box-shadow: 0 1px 4px rgba(0,0,0,.1); margin-bottom: 16px; display: none; align-items: center; gap: 12px; }
+  .batch-actions.show { display: flex; }
+  .batch-actions input[type=text] { flex: 1; padding: 6px 10px; border: 1px solid #ccc; border-radius: 4px; background: #f9f9f9; }
+  .batch-actions button { padding: 6px 16px; background: #1a1a2e; color: #fff; border: none; border-radius: 4px; cursor: pointer; font-size: 0.9rem; }
+  .batch-actions button:hover { background: #16213e; }
+  .batch-actions .count { color: #1a1a2e; font-weight: bold; }
 </style>
 </head>
 <body>
@@ -607,6 +675,13 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     </div>
 
     <div id="status"></div>
+  </div>
+  <div class="batch-actions" id="batch-actions">
+    <button onclick="toggleSelectAll()">全选/取消</button>
+    <span class="count">已选 <span id="selected-count">0</span> 张</span>
+    <input type="text" id="save-folder" placeholder="点击右侧按钮选择保存位置" readonly>
+    <button onclick="selectFolder()">选择文件夹</button>
+    <button onclick="batchSave()">保存选中</button>
   </div>
   <div class="results" id="results"></div>
 </div>
@@ -646,15 +721,78 @@ async function doImageSearch() {
 
 function renderResults(results) {
   const el = document.getElementById('results');
-  if (!results.length) { el.innerHTML = '<div class="empty">未找到相关图片</div>'; return; }
-  el.innerHTML = results.map(r => `
+  const batchEl = document.getElementById('batch-actions');
+  if (!results.length) {
+    el.innerHTML = '<div class="empty">未找到相关图片</div>';
+    batchEl.classList.remove('show');
+    return;
+  }
+  el.innerHTML = results.map((r, idx) => `
     <div class="card">
+      <input type="checkbox" class="card-checkbox" data-path="${r.path}" onchange="updateSelectedCount()">
       <img src="/img?path=${encodeURIComponent(r.path)}" loading="lazy" onerror="this.style.display='none'">
       <div class="card-body">
         <div class="score">相似度: ${r.score.toFixed(4)}</div>
         <div class="fname">${r.filename}</div>
       </div>
     </div>`).join('');
+  batchEl.classList.add('show');
+  updateSelectedCount();
+}
+
+function updateSelectedCount() {
+  const checked = document.querySelectorAll('.card-checkbox:checked').length;
+  document.getElementById('selected-count').textContent = checked;
+}
+
+function toggleSelectAll() {
+  const checkboxes = document.querySelectorAll('.card-checkbox');
+  const allChecked = Array.from(checkboxes).every(cb => cb.checked);
+  checkboxes.forEach(cb => cb.checked = !allChecked);
+  updateSelectedCount();
+}
+
+async function selectFolder() {
+  try {
+    const res = await fetch('/select-folder');
+    const data = await res.json();
+    if (data.folder) {
+      document.getElementById('save-folder').value = data.folder;
+    }
+  } catch (e) {
+    alert(`选择文件夹失败: ${e.message}`);
+  }
+}
+
+async function batchSave() {
+  const folder = document.getElementById('save-folder').value.trim();
+  if (!folder) {
+    alert('请输入保存路径');
+    return;
+  }
+  const selected = Array.from(document.querySelectorAll('.card-checkbox:checked'))
+    .map(cb => cb.dataset.path);
+  if (!selected.length) {
+    alert('请至少选择一张图片');
+    return;
+  }
+  setStatus(`正在保存 ${selected.length} 张图片...`);
+  try {
+    const res = await fetch('/batch-save', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({paths: selected, folder: folder})
+    });
+    const data = await res.json();
+    if (data.success) {
+      alert(`成功保存 ${data.saved} 张图片到 ${folder}`);
+      setStatus(`已保存 ${data.saved} 张图片`);
+    } else {
+      alert(`保存失败: ${data.error}`);
+    }
+  } catch (e) {
+    alert(`保存失败: ${e.message}`);
+  }
 }
 
 function setStatus(msg) { document.getElementById('status').textContent = msg; }
@@ -749,6 +887,60 @@ def start_web(index_path: str = INDEX_FILE, port: int = FLASK_PORT):
         }
         mimetype = mime_map.get(ext, 'image/jpeg')
         return send_file(path, mimetype=mimetype)
+
+    @app.route("/select-folder")
+    def api_select_folder():
+        try:
+            import tkinter as tk
+            from tkinter import filedialog
+            root = tk.Tk()
+            root.withdraw()  # 隐藏主窗口
+            root.attributes('-topmost', True)  # 置顶
+            folder = filedialog.askdirectory(title="选择保存位置")
+            root.destroy()
+            if folder:
+                return jsonify({"folder": folder})
+            else:
+                return jsonify({"folder": None})
+        except Exception as e:
+            return jsonify({"error": str(e)}), 500
+
+    @app.route("/batch-save", methods=["POST"])
+    def api_batch_save():
+        import shutil
+        data = request.get_json()
+        paths = data.get("paths", [])
+        folder = data.get("folder", "")
+        if not paths or not folder:
+            return jsonify({"success": False, "error": "缺少参数"}), 400
+        # 验证所有路径都在索引中
+        for path in paths:
+            if path not in index_data["paths"]:
+                return jsonify({"success": False, "error": f"非法路径: {path}"}), 403
+        # 创建目标文件夹
+        try:
+            os.makedirs(folder, exist_ok=True)
+        except Exception as e:
+            return jsonify({"success": False, "error": f"无法创建文件夹: {e}"}), 500
+        # 复制文件
+        saved = 0
+        for path in paths:
+            try:
+                if os.path.exists(path):
+                    filename = os.path.basename(path)
+                    dest = os.path.join(folder, filename)
+                    # 如果文件名冲突，添加序号
+                    if os.path.exists(dest):
+                        name, ext = os.path.splitext(filename)
+                        counter = 1
+                        while os.path.exists(dest):
+                            dest = os.path.join(folder, f"{name}_{counter}{ext}")
+                            counter += 1
+                    shutil.copy2(path, dest)
+                    saved += 1
+            except Exception as e:
+                print(f"[WARN] 复制失败: {path} -> {e}")
+        return jsonify({"success": True, "saved": saved})
 
     print(f"\n[INFO] Web 界面已启动: http://127.0.0.1:{port}")
     print("[INFO] 按 Ctrl+C 退出\n")
