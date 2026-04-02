@@ -24,7 +24,9 @@ DEFAULT_IMAGE_DIR = "./images"
 INDEX_FILE = "pkl/image_index.pkl"
 
 # 模型选择
-MODEL_NAME = "OFA-Sys/chinese-clip-vit-huge-patch14"
+MODEL_NAME = "laion/CLIP-ViT-H-14-laion2B-s32B-b79K"
+# MODEL_NAME = "OFA-Sys/chinese-clip-vit-huge-patch14"
+# MODEL_NAME = "google/siglip-so400m-patch14-384"  # 需要 pip install sentencepiece protobuf
 # MODEL_NAME = "OFA-Sys/chinese-clip-vit-large-patch14"
 # MODEL_NAME = "openai/clip-vit-large-patch14"
 # MODEL_NAME = "openai/clip-vit-base-patch32"
@@ -77,15 +79,32 @@ def get_model():
     global _model, _processor, _device
     if _model is None:
         import torch
-        from transformers import CLIPModel, CLIPProcessor
-        _device = "cuda" if torch.cuda.is_available() else "cpu"
-        print(f"[INFO] 加载 CLIP 模型: {MODEL_NAME}")
-        print(f"[INFO] 设备: {_device}")
-        print(f"[INFO] 使用镜像: {os.environ.get('HF_ENDPOINT', 'default')}")
-        _processor = CLIPProcessor.from_pretrained(MODEL_NAME)
-        _model = CLIPModel.from_pretrained(MODEL_NAME).to(_device)
-        _model.eval()
-        print("[INFO] 模型加载完成")
+        # 根据模型名称选择加载方式
+        if "laion" in MODEL_NAME.lower():
+            # OpenCLIP 模型
+            import open_clip
+            _device = "cuda" if torch.cuda.is_available() else "cpu"
+            print(f"[INFO] 加载 OpenCLIP 模型: {MODEL_NAME}")
+            print(f"[INFO] 设备: {_device}")
+            # laion/CLIP-ViT-H-14-laion2B-s32B-b79K -> ViT-H-14 + laion2b_s32b_b79k
+            _model, _, _processor = open_clip.create_model_and_transforms(
+                'ViT-H-14',
+                pretrained='laion2b_s32b_b79k',
+                device=_device
+            )
+            _model.eval()
+            print("[INFO] 模型加载完成")
+        else:
+            # HuggingFace transformers 模型
+            from transformers import CLIPModel, CLIPProcessor
+            _device = "cuda" if torch.cuda.is_available() else "cpu"
+            print(f"[INFO] 加载模型: {MODEL_NAME}")
+            print(f"[INFO] 设备: {_device}")
+            print(f"[INFO] 使用镜像: {os.environ.get('HF_ENDPOINT', 'default')}")
+            _processor = CLIPProcessor.from_pretrained(MODEL_NAME)
+            _model = CLIPModel.from_pretrained(MODEL_NAME).to(_device)
+            _model.eval()
+            print("[INFO] 模型加载完成")
     return _model, _processor, _device
 
 
@@ -98,23 +117,36 @@ def encode_images(image_paths: list[str]) -> np.ndarray:
     model, processor, device = get_model()
     vectors = []
     failed = []
+
+    is_openclip = "laion" in MODEL_NAME.lower()
+
     for idx, path in enumerate(image_paths, 1):
         try:
             print(f"[INFO] 处理图片 {idx}/{len(image_paths)}: {os.path.basename(path)}")
             img = Image.open(path).convert("RGB")
-            inputs = processor(images=img, return_tensors="pt").to(device)
-            with torch.no_grad():
-                image_features = model.get_image_features(**inputs)
-            if isinstance(image_features, torch.Tensor):
-                vec = image_features
-            elif hasattr(image_features, 'pooler_output'):
-                vec = image_features.pooler_output
-            elif hasattr(image_features, 'last_hidden_state'):
-                vec = image_features.last_hidden_state[:, 0, :]
+
+            if is_openclip:
+                # OpenCLIP 使用 processor 作为 preprocess
+                img_tensor = processor(img).unsqueeze(0).to(device)
+                with torch.no_grad():
+                    image_features = model.encode_image(img_tensor)
+                vec = torch.nn.functional.normalize(image_features, p=2, dim=-1)
+                vectors.append(vec.cpu().numpy().astype("float32")[0])
             else:
-                vec = image_features[0] if isinstance(image_features, (tuple, list)) else image_features
-            vec = torch.nn.functional.normalize(vec, p=2, dim=-1)
-            vectors.append(vec.cpu().numpy().astype("float32")[0])
+                # HuggingFace transformers
+                inputs = processor(images=img, return_tensors="pt").to(device)
+                with torch.no_grad():
+                    image_features = model.get_image_features(**inputs)
+                if isinstance(image_features, torch.Tensor):
+                    vec = image_features
+                elif hasattr(image_features, 'pooler_output'):
+                    vec = image_features.pooler_output
+                elif hasattr(image_features, 'last_hidden_state'):
+                    vec = image_features.last_hidden_state[:, 0, :]
+                else:
+                    vec = image_features[0] if isinstance(image_features, (tuple, list)) else image_features
+                vec = torch.nn.functional.normalize(vec, p=2, dim=-1)
+                vectors.append(vec.cpu().numpy().astype("float32")[0])
         except Exception as e:
             print(f"[WARN] 跳过损坏图片: {path}  ({e})")
             failed.append(path)
@@ -125,23 +157,41 @@ def encode_text(text: str, enhance: bool = True) -> np.ndarray:
     """文本编码"""
     import torch
     model, processor, device = get_model()
-    if enhance and "chinese" in MODEL_NAME.lower():
-        enhanced_text = f"{text}的图片"
+
+    is_openclip = "laion" in MODEL_NAME.lower()
+
+    if is_openclip:
+        # OpenCLIP 使用 tokenizer
+        import open_clip
+        if enhance:
+            enhanced_text = f"a photo of {text}"
+        else:
+            enhanced_text = text
+        tokenizer = open_clip.get_tokenizer('ViT-H-14')
+        text_tokens = tokenizer([enhanced_text]).to(device)
+        with torch.no_grad():
+            text_features = model.encode_text(text_tokens)
+        vec = torch.nn.functional.normalize(text_features, p=2, dim=-1)
+        return vec.cpu().numpy().astype("float32")
     else:
-        enhanced_text = f"一张关于{text}的图片" if enhance else text
-    inputs = processor(text=[enhanced_text], return_tensors="pt", padding=True).to(device)
-    with torch.no_grad():
-        text_features = model.get_text_features(**inputs)
-    if isinstance(text_features, torch.Tensor):
-        vec = text_features
-    elif hasattr(text_features, 'pooler_output'):
-        vec = text_features.pooler_output
-    elif hasattr(text_features, 'last_hidden_state'):
-        vec = text_features.last_hidden_state[:, 0, :]
-    else:
-        vec = text_features[0] if isinstance(text_features, (tuple, list)) else text_features
-    vec = torch.nn.functional.normalize(vec, p=2, dim=-1)
-    return vec.cpu().numpy().astype("float32")
+        # HuggingFace transformers
+        if enhance and "chinese" in MODEL_NAME.lower():
+            enhanced_text = f"{text}的图片"
+        else:
+            enhanced_text = f"a photo of {text}" if enhance else text
+        inputs = processor(text=[enhanced_text], return_tensors="pt", padding=True).to(device)
+        with torch.no_grad():
+            text_features = model.get_text_features(**inputs)
+        if isinstance(text_features, torch.Tensor):
+            vec = text_features
+        elif hasattr(text_features, 'pooler_output'):
+            vec = text_features.pooler_output
+        elif hasattr(text_features, 'last_hidden_state'):
+            vec = text_features.last_hidden_state[:, 0, :]
+        else:
+            vec = text_features[0] if isinstance(text_features, (tuple, list)) else text_features
+        vec = torch.nn.functional.normalize(vec, p=2, dim=-1)
+        return vec.cpu().numpy().astype("float32")
 
 
 # ─────────────────────────────────────────────
