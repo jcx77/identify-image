@@ -1,131 +1,162 @@
+# 本地图片搜索工具
 
+基于 CLIP 模型的本地图片语义检索工具，支持中文文字搜图和以图搜图，完全离线运行。
 
-Based on the code map provided, I can see this is an image search and identification system. Let me create the README documentation.
+## 功能
+
+- 中文文字搜图（自动翻译为英文后检索）
+- 以图搜图
+- 透明背景图片自动标识
+- 搜索结果批量勾选保存
+- Web 界面，本地运行
 
 ---
 
-# 图像识别与检索系统
+## 环境要求
 
-一个基于 CLIP 模型的图像识别与语义检索工具，支持通过文字描述或参考图片搜索目标图像。
+- Python 3.10+
+- Windows 10/11（文件夹选择对话框依赖 tkinter，macOS/Linux 需调整）
+- 内存建议 8GB+（模型约 1.7GB）
+- 有 NVIDIA GPU 可加速，无 GPU 也可 CPU 运行
 
-## 功能特性
+---
 
-- **CLIP 模型支持**：使用 OpenAI 的 CLIP 模型进行图像和文本的特征提取
-- **双向检索**：支持按文字描述搜索图片，或按参考图片检索相似图像
-- **图像索引构建**：批量扫描文件夹并构建图像特征索引
-- **Web 在线检索**：提供 Web 界面进行在线图像搜索
-- **交互式 CLI**：支持命令行交互模式进行搜索
+## 安装依赖
 
-## 核心模块
+### 1. 安装 PyTorch
 
-### image_search.py
+先去 [https://pytorch.org/get-started/locally](https://pytorch.org/get-started/locally) 根据你的环境选择命令。
 
-主要功能模块，包含以下核心函数：
+**CPU 版本（无 GPU）：**
+```bash
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+```
 
-| 函数 | 说明 |
-|------|------|
-| `get_model()` | 加载 CLIP 模型 |
-| `encode_images()` | 对图像进行特征编码 |
-| `encode_text()` | 对文本描述进行特征编码 |
-| `scan_images()` | 扫描文件夹中的所有图像 |
-| `build_index()` | 构建图像特征索引 |
-| `load_index()` | 加载已保存的索引文件 |
-| `expand_query()` | 扩展搜索query |
-| `search_by_text()` | 按文字描述搜索图像 |
-| `search_by_image()` | 按参考图片搜索相似图像 |
-| `start_web()` | 启动 Web 服务 |
+**CUDA 12.1 版本（有 NVIDIA GPU）：**
+```bash
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cu121
+```
 
-## 快速开始
-
-### 环境要求
-
-- Python 3.8+
-- PyTorch
-- transformers
-- Flask
-
-### 安装依赖
+### 2. 安装其余依赖
 
 ```bash
-pip install torch transformers flask numpy pillow
+pip install open_clip_torch transformers pillow numpy faiss-cpu flask deep-translator
 ```
 
-### 构建图像索引
+各包说明：
 
-```python
-from image_search import build_index
+| 包 | 用途 |
+|----|------|
+| `open_clip_torch` | 加载 ViT-L-14 laion2B 模型 |
+| `transformers` | HuggingFace 模型支持（备用模型） |
+| `pillow` | 图片读取与处理 |
+| `numpy` | 向量计算 |
+| `faiss-cpu` | 向量相似度检索 |
+| `flask` | Web 服务 |
+| `deep-translator` | 中文搜索词自动翻译为英文 |
 
-# 扫描图片文件夹并构建索引
-build_index("path/to/your/images", "image_index.pkl")
+> 如果安装 `faiss-cpu` 失败，可尝试：`pip install faiss-cpu --no-cache-dir`
+
+---
+
+## 首次运行：下载模型
+
+程序使用 `ViT-L-14-laion2B-s32B-b82K` 模型，首次运行时会自动下载（约 1.7GB）。
+
+国内网络通过镜像加速，已在代码中配置好：
+```
+https://hf-mirror.com
 ```
 
-### 命令行搜索
-
-```python
-from image_search import interactive_cli
-
-interactive_cli("image_index.pkl")
-```
-
-### 启动 Web 服务
-
-```python
-from image_search import start_web
-
-start_web("image_index.pkl", port=5000)
-```
-
-或使用提供的启动脚本：
-
+如果下载失败，可手动设置环境变量后再运行：
 ```bash
-# Windows
-start.bat
+set HF_ENDPOINT=https://hf-mirror.com
+```
 
-# 或直接运行
+---
+
+## 使用步骤
+
+### 第一步：构建图片索引
+
+双击 `build.bat`，输入图片文件夹路径，等待索引构建完成。
+
+或命令行运行：
+```bash
+cd src
+python image_search.py build --dir "C:\你的图片目录"
+```
+
+索引文件保存在 `src/pkl/image_index.pkl`。
+
+**强制重建索引（切换模型后必须执行）：**
+```bash
+python image_search.py build --dir "C:\你的图片目录" --force
+```
+
+### 第二步：启动 Web 界面
+
+双击 `start.bat`，浏览器会自动打开。
+
+或命令行运行：
+```bash
+cd src
 python start_web.py
 ```
 
-## 使用示例
+访问地址：`http://127.0.0.1:5002`
 
-### 按文字描述搜索
+---
 
-```python
-from image_search import load_index, search_by_text, print_results
+## 命令行搜索
 
-# 加载索引
-index_data = load_index("image_index.pkl")
-
-# 搜索图片
-results = search_by_text("一只黄色的猫", index_data, top_k=5)
-print_results(results)
-```
-
-### 按图片搜索
-
-```python
-from image_search import load_index, search_by_image, print_results
-
-# 加载索引
-index_data = load_index("image_index.pkl")
+```bash
+# 文字搜图
+python image_search.py search --text "猫咪"
 
 # 以图搜图
-results = search_by_image("path/to/query/image.jpg", index_data, top_k=5)
-print_results(results)
+python image_search.py search --image "C:\path\to\query.jpg"
+
+# 指定返回数量
+python image_search.py search --text "风景" --top-k 20
 ```
+
+---
 
 ## 项目结构
 
 ```
-identify-image/
-├── image_search.py      # 核心搜索模块
-├── start_web.py         # Web 服务启动脚本
-├── test_search.py       # 测试脚本
-├── build.bat            # Windows 构建脚本
-├── start.bat            # Windows 启动脚本
-├── fix_pytorch.bat      # PyTorch 环境修复脚本
-└── image_index.pkl      # 图像索引文件（运行后生成）
+IdentifyImage/
+├── README.md
+└── src/
+    ├── image_search.py     # 核心模块（模型加载、索引、搜索、Web服务）
+    ├── start_web.py        # Web 启动脚本
+    ├── build.bat           # 构建索引（Windows 双击运行）
+    ├── start.bat           # 启动 Web（Windows 双击运行）
+    ├── fix_pytorch.bat     # PyTorch CPU 版修复脚本
+    └── pkl/
+        └── image_index.pkl # 索引文件（构建后生成）
 ```
 
-## 许可证
+---
 
-MIT License
+## 常见问题
+
+**Q: 提示 `索引文件不存在`**
+先运行 `build.bat` 构建索引。
+
+**Q: 模型下载很慢或失败**
+确认 `HF_ENDPOINT` 已设置为 `https://hf-mirror.com`，或挂代理后重试。
+
+**Q: 切换了模型但搜索结果不对**
+切换模型后必须用 `--force` 重新构建索引，旧索引的向量维度与新模型不兼容。
+
+**Q: 翻译失败**
+中文搜索词翻译依赖网络（MyMemory 翻译服务），翻译失败时会自动降级使用原始中文，不影响搜索，但准确率会下降。
+
+**Q: `faiss-cpu` 安装失败**
+```bash
+pip install faiss-cpu --no-cache-dir
+# 或
+conda install -c conda-forge faiss-cpu
+```
