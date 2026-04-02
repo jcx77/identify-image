@@ -565,7 +565,8 @@ def search_by_text(query: str, index_data: dict, top_k: int = TOP_K) -> list[dic
                         'path': path,
                         'score': r['score'] * weight * boost,
                         'count': weight * boost,
-                        'filename': r['filename']
+                        'filename': r['filename'],
+                        'has_transparency': r.get('has_transparency', False),
                     }
 
         # 按加权平均分数排序
@@ -683,7 +684,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
   button.btn:hover { background: #16213e; }
   .results { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 16px; }
   .card { background: #fff; border-radius: 8px; overflow: hidden; box-shadow: 0 1px 4px rgba(0,0,0,.1); position: relative; }
-  .card img { width: 100%; height: 160px; object-fit: cover; display: block; }
+  .card img { width: 100%; height: 160px; object-fit: contain; display: block; background: #f0f0f0; }
   .card-body { padding: 8px 10px; font-size: 0.8rem; color: #555; }
   .card-checkbox { position: absolute; top: 8px; left: 8px; width: 20px; height: 20px; cursor: pointer; }
   .transparency-badge { position: absolute; top: 8px; right: 8px; background: rgba(0,150,255,0.9); color: #fff; padding: 2px 6px; border-radius: 3px; font-size: 0.7rem; font-weight: bold; }
