@@ -25,7 +25,7 @@ from PIL import Image, UnidentifiedImageError
 # 全局配置
 # ─────────────────────────────────────────────
 DEFAULT_IMAGE_DIR = "./images"          # 默认图片目录（可通过命令行覆盖）
-INDEX_FILE = "image_index.pkl"         # 索引文件路径
+INDEX_FILE = "pkl/image_index.pkl"         # 索引文件路径
 
 # 模型选择（根据需求选择）
 # 选项1：中文 CLIP Huge（最强中文理解，但需要更多内存和时间）
