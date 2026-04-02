@@ -243,11 +243,16 @@ def build_index(folder: str, index_path: str = INDEX_FILE, force: bool = False):
     all_paths = scan_images(folder)
     print(f"[INFO] 共发现 {len(all_paths)} 张图片")
     if os.path.exists(index_path) and not force:
-        with open(index_path, "rb") as f:
-            index_data = pickle.load(f)
-        existing = set(index_data["paths"])
-        new_paths = [p for p in all_paths if p not in existing]
-        print(f"[INFO] 已有 {len(existing)} 条索引，新增 {len(new_paths)} 张")
+        try:
+            with open(index_path, "rb") as f:
+                index_data = pickle.load(f)
+            existing = set(index_data["paths"])
+            new_paths = [p for p in all_paths if p not in existing]
+            print(f"[INFO] 已有 {len(existing)} 条索引，新增 {len(new_paths)} 张")
+        except Exception as e:
+            print(f"[WARN] 索引文件损坏 ({e})，将重新构建")
+            index_data = {"paths": [], "vectors": None}
+            new_paths = all_paths
     else:
         index_data = {"paths": [], "vectors": None}
         new_paths = all_paths
@@ -297,8 +302,13 @@ def load_index(index_path: str = INDEX_FILE):
         print(f"[ERROR] 索引文件不存在: {index_path}")
         print("[HINT]  请先运行:  python image_search.py build --dir <图片目录>")
         sys.exit(1)
-    with open(index_path, "rb") as f:
-        data = pickle.load(f)
+    try:
+        with open(index_path, "rb") as f:
+            data = pickle.load(f)
+    except Exception as e:
+        print(f"[ERROR] 索引文件损坏: {e}")
+        print("[HINT]  请运行:  python image_search.py build --dir <图片目录> --force")
+        sys.exit(1)
     if "faiss_index" not in data:
         dim = data["vectors"].shape[1]
         faiss_index = faiss.IndexFlatIP(dim)
