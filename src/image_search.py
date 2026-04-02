@@ -136,6 +136,7 @@ def get_model():
 def encode_images(image_paths: list[str]) -> np.ndarray:
     """批量提取图片特征向量"""
     import torch
+    import time
     model, processor, device = get_model()
     vectors = []
     failed = []
@@ -144,7 +145,8 @@ def encode_images(image_paths: list[str]) -> np.ndarray:
 
     for idx, path in enumerate(image_paths, 1):
         try:
-            print(f"[INFO] 处理图片 {idx}/{len(image_paths)}: {os.path.basename(path)}")
+            t_start = time.time()
+            print(f"[INFO] 处理图片 {idx}/{len(image_paths)}: {os.path.basename(path)}", end=" ")
             img = Image.open(path).convert("RGB")
 
             if is_openclip:
@@ -169,8 +171,12 @@ def encode_images(image_paths: list[str]) -> np.ndarray:
                     vec = image_features[0] if isinstance(image_features, (tuple, list)) else image_features
                 vec = torch.nn.functional.normalize(vec, p=2, dim=-1)
                 vectors.append(vec.cpu().numpy().astype("float32")[0])
+
+            elapsed = time.time() - t_start
+            print(f"({elapsed:.2f}s)")
         except Exception as e:
-            print(f"[WARN] 跳过损坏图片: {path}  ({e})")
+            elapsed = time.time() - t_start
+            print(f"({elapsed:.2f}s) [WARN] 跳过损坏图片: {path}  ({e})")
             failed.append(path)
     return np.array(vectors, dtype="float32"), failed
 
@@ -230,6 +236,10 @@ def scan_images(folder: str) -> list[str]:
 
 def build_index(folder: str, index_path: str = INDEX_FILE, force: bool = False):
     import faiss
+    import time
+
+    t_total_start = time.time()
+
     all_paths = scan_images(folder)
     print(f"[INFO] 共发现 {len(all_paths)} 张图片")
     if os.path.exists(index_path) and not force:
@@ -244,12 +254,19 @@ def build_index(folder: str, index_path: str = INDEX_FILE, force: bool = False):
     if not new_paths:
         print("[INFO] 无新图片，索引已是最新")
         return index_data
+
     print(f"[INFO] 正在提取 {len(new_paths)} 张图片的特征...")
+    t_encode_start = time.time()
     new_vecs, failed = encode_images(new_paths)
+    t_encode_elapsed = time.time() - t_encode_start
+
     valid_paths = [p for p in new_paths if p not in failed]
     if len(new_vecs) == 0:
         print("[WARN] 没有成功处理任何图片")
         return index_data
+
+    print(f"[INFO] 特征提取完成，耗时 {t_encode_elapsed:.2f}s，平均 {t_encode_elapsed/len(valid_paths):.2f}s/张")
+
     if index_data["vectors"] is not None:
         all_vecs = np.vstack([index_data["vectors"], new_vecs])
         all_paths_indexed = index_data["paths"] + valid_paths
@@ -267,7 +284,10 @@ def build_index(folder: str, index_path: str = INDEX_FILE, force: bool = False):
     }
     with open(index_path, "wb") as f:
         pickle.dump(index_data, f)
+
+    t_total_elapsed = time.time() - t_total_start
     print(f"[INFO] 索引已保存到 {index_path}，共 {len(all_paths_indexed)} 条")
+    print(f"[INFO] 总耗时 {t_total_elapsed:.2f}s")
     return index_data
 
 
