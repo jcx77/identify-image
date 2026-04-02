@@ -630,14 +630,32 @@ def _run_search(query_vec: np.ndarray, index_data: dict, top_k: int) -> list[dic
     for score, idx in zip(scores[0], indices[0]):
         if idx < 0:
             continue
+        path = paths[idx]
         results.append({
-            "path": paths[idx],
+            "path": path,
             "score": float(score),
-            "filename": os.path.basename(paths[idx]),
+            "filename": os.path.basename(path),
+            "has_transparency": _check_transparency(path),
         })
     return results
 
 
+def _check_transparency(image_path: str) -> bool:
+    """检测图片是否有透明背景"""
+    try:
+        img = Image.open(image_path)
+        # PNG 格式检查 alpha 通道
+        if img.mode in ('RGBA', 'LA', 'PA'):
+            alpha = img.getchannel('A') if img.mode == 'RGBA' else img.getchannel('A')
+            # 检查是否有非完全不透明的像素
+            extrema = alpha.getextrema()
+            return extrema[0] < 255  # 最小值小于255说明有透明
+        # GIF 格式检查透明色
+        elif img.mode == 'P' and 'transparency' in img.info:
+            return True
+        return False
+    except Exception:
+        return False
 
 
 # ─────────────────────────────────────────────
@@ -668,6 +686,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
   .card img { width: 100%; height: 160px; object-fit: cover; display: block; }
   .card-body { padding: 8px 10px; font-size: 0.8rem; color: #555; }
   .card-checkbox { position: absolute; top: 8px; left: 8px; width: 20px; height: 20px; cursor: pointer; }
+  .transparency-badge { position: absolute; top: 8px; right: 8px; background: rgba(0,150,255,0.9); color: #fff; padding: 2px 6px; border-radius: 3px; font-size: 0.7rem; font-weight: bold; }
   .score { font-weight: bold; color: #1a1a2e; }
   .fname { word-break: break-all; margin-top: 2px; }
   .empty { text-align: center; padding: 40px; color: #999; }
@@ -760,6 +779,7 @@ function renderResults(results) {
   el.innerHTML = results.map((r, idx) => `
     <div class="card">
       <input type="checkbox" class="card-checkbox" data-path="${r.path}" onchange="updateSelectedCount()">
+      ${r.has_transparency ? '<span class="transparency-badge">透明</span>' : ''}
       <img src="/img?path=${encodeURIComponent(r.path)}" loading="lazy" onerror="this.style.display='none'">
       <div class="card-body">
         <div class="score">相似度: ${r.score.toFixed(4)}</div>
