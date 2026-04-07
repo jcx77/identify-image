@@ -1,162 +1,67 @@
 # 本地图片搜索工具
 
-基于 CLIP 模型的本地图片语义检索工具，支持中文文字搜图和以图搜图，完全离线运行。
+用文字或图片搜索电脑里的照片，完全离线运行，不上传任何数据。
 
-## 功能
+## 能做什么
 
-- 中文文字搜图（自动翻译为英文后检索）
-- 以图搜图
-- 透明背景图片自动标识
-- 搜索结果批量勾选保存
-- Web 界面，本地运行
-
----
-
-## 环境要求
-
-- Python 3.10+
-- Windows 10/11（文件夹选择对话框依赖 tkinter，macOS/Linux 需调整）
-- 内存建议 8GB+（模型约 1.7GB）
-- 有 NVIDIA GPU 可加速，无 GPU 也可 CPU 运行
+- 输入"猫咪"找出所有猫的照片
+- 用一张图片找相似的图片
+- 自动标记透明背景的图片
+- 批量保存搜索结果
 
 ---
 
-## 安装依赖
+## 安装教程（三步走）
 
-### 1. 安装 PyTorch
+### 第一步：安装 Python
 
-先去 [https://pytorch.org/get-started/locally](https://pytorch.org/get-started/locally) 根据你的环境选择命令。
+1. 下载 Python 3.10 或更新版本：https://www.python.org/downloads/
+2. 安装时**勾选** "Add Python to PATH"（重要！）
+3. 安装完成后，按 `Win + R` 键，输入 `cmd`，回车
+4. 在黑色窗口输入 `python --version`，看到版本号就成功了
 
-**CPU 版本（无 GPU）：**
+### 第二步：安装程序依赖
+
+在刚才的黑色窗口（cmd）里，**依次**复制粘贴下面两行命令，每行回车执行：
+
 ```bash
 pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
 ```
-
-**CUDA 12.1 版本（有 NVIDIA GPU）：**
-```bash
-pip install torch torchvision --index-url https://download.pytorch.org/whl/cu121
-```
-
-### 2. 安装其余依赖
 
 ```bash
 pip install open_clip_torch transformers pillow numpy faiss-cpu flask deep-translator
 ```
 
-各包说明：
+> 每行命令执行需要几分钟，看到 "Successfully installed" 就是成功了
 
-| 包 | 用途 |
-|----|------|
-| `open_clip_torch` | 加载 ViT-L-14 laion2B 模型 |
-| `transformers` | HuggingFace 模型支持（备用模型） |
-| `pillow` | 图片读取与处理 |
-| `numpy` | 向量计算 |
-| `faiss-cpu` | 向量相似度检索 |
-| `flask` | Web 服务 |
-| `deep-translator` | 中文搜索词自动翻译为英文 |
+### 第三步：准备图片索引
 
-> 如果安装 `faiss-cpu` 失败，可尝试：`pip install faiss-cpu --no-cache-dir`
+1. 找到下载的文件夹，双击 `build.bat`
+2. 会弹出窗口让你选择图片文件夹（就是你想搜索的照片所在的文件夹）
+3. 等待进度条走完（第一次会下载模型，大约 1.7GB，需要等几分钟）
 
 ---
 
-## 首次运行：下载模型
+## 开始使用
 
-程序使用 `ViT-L-14-laion2B-s32B-b82K` 模型，首次运行时会自动下载（约 1.7GB）。
+双击 `start.bat`，浏览器会自动打开搜索页面。
 
-国内网络通过镜像加速，已在代码中配置好：
-```
-https://hf-mirror.com
-```
-
-如果下载失败，可手动设置环境变量后再运行：
-```bash
-set HF_ENDPOINT=https://hf-mirror.com
-```
+- 在搜索框输入文字（比如"猫咪"），点搜索
+- 或者点"上传图片"按钮，选一张图片来搜相似的
 
 ---
 
-## 使用步骤
+## 遇到问题怎么办
 
-### 第一步：构建图片索引
+**提示"索引文件不存在"**  
+→ 先双击运行 `build.bat`
 
-双击 `build.bat`，输入图片文件夹路径，等待索引构建完成。
+**模型下载很慢**  
+→ 耐心等待，或者连接手机热点试试
 
-或命令行运行：
-```bash
-cd src
-python image_search.py build --dir "C:\你的图片目录"
-```
+**安装依赖时报错**  
+→ 确认第一步安装 Python 时勾选了 "Add Python to PATH"  
+→ 关闭 cmd 窗口重新打开再试
 
-索引文件保存在 `src/pkl/image_index.pkl`。
-
-**强制重建索引（切换模型后必须执行）：**
-```bash
-python image_search.py build --dir "C:\你的图片目录" --force
-```
-
-### 第二步：启动 Web 界面
-
-双击 `start.bat`，浏览器会自动打开。
-
-或命令行运行：
-```bash
-cd src
-python start_web.py
-```
-
-访问地址：`http://127.0.0.1:5002`
-
----
-
-## 命令行搜索
-
-```bash
-# 文字搜图
-python image_search.py search --text "猫咪"
-
-# 以图搜图
-python image_search.py search --image "C:\path\to\query.jpg"
-
-# 指定返回数量
-python image_search.py search --text "风景" --top-k 20
-```
-
----
-
-## 项目结构
-
-```
-IdentifyImage/
-├── README.md
-└── src/
-    ├── image_search.py     # 核心模块（模型加载、索引、搜索、Web服务）
-    ├── start_web.py        # Web 启动脚本
-    ├── build.bat           # 构建索引（Windows 双击运行）
-    ├── start.bat           # 启动 Web（Windows 双击运行）
-    ├── fix_pytorch.bat     # PyTorch CPU 版修复脚本
-    └── pkl/
-        └── image_index.pkl # 索引文件（构建后生成）
-```
-
----
-
-## 常见问题
-
-**Q: 提示 `索引文件不存在`**
-先运行 `build.bat` 构建索引。
-
-**Q: 模型下载很慢或失败**
-确认 `HF_ENDPOINT` 已设置为 `https://hf-mirror.com`，或挂代理后重试。
-
-**Q: 切换了模型但搜索结果不对**
-切换模型后必须用 `--force` 重新构建索引，旧索引的向量维度与新模型不兼容。
-
-**Q: 翻译失败**
-中文搜索词翻译依赖网络（MyMemory 翻译服务），翻译失败时会自动降级使用原始中文，不影响搜索，但准确率会下降。
-
-**Q: `faiss-cpu` 安装失败**
-```bash
-pip install faiss-cpu --no-cache-dir
-# 或
-conda install -c conda-forge faiss-cpu
-```
+**搜索结果不准确**  
+→ 换个关键词试试，或者用图片搜索
