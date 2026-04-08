@@ -1,131 +1,67 @@
+# 本地图片搜索工具
 
+用文字或图片搜索电脑里的照片，完全离线运行，不上传任何数据。
 
-Based on the code map provided, I can see this is an image search and identification system. Let me create the README documentation.
+## 能做什么
+
+- 输入"猫咪"找出所有猫的照片
+- 用一张图片找相似的图片
+- 自动标记透明背景的图片
+- 批量保存搜索结果
 
 ---
 
-# 图像识别与检索系统
+## 安装教程（三步走）
 
-一个基于 CLIP 模型的图像识别与语义检索工具，支持通过文字描述或参考图片搜索目标图像。
+### 第一步：安装 Python
 
-## 功能特性
+1. 下载 Python 3.10 或更新版本：https://www.python.org/downloads/
+2. 安装时**勾选** "Add Python to PATH"（重要！）
+3. 安装完成后，按 `Win + R` 键，输入 `cmd`，回车
+4. 在黑色窗口输入 `python --version`，看到版本号就成功了
 
-- **CLIP 模型支持**：使用 OpenAI 的 CLIP 模型进行图像和文本的特征提取
-- **双向检索**：支持按文字描述搜索图片，或按参考图片检索相似图像
-- **图像索引构建**：批量扫描文件夹并构建图像特征索引
-- **Web 在线检索**：提供 Web 界面进行在线图像搜索
-- **交互式 CLI**：支持命令行交互模式进行搜索
+### 第二步：安装程序依赖
 
-## 核心模块
-
-### image_search.py
-
-主要功能模块，包含以下核心函数：
-
-| 函数 | 说明 |
-|------|------|
-| `get_model()` | 加载 CLIP 模型 |
-| `encode_images()` | 对图像进行特征编码 |
-| `encode_text()` | 对文本描述进行特征编码 |
-| `scan_images()` | 扫描文件夹中的所有图像 |
-| `build_index()` | 构建图像特征索引 |
-| `load_index()` | 加载已保存的索引文件 |
-| `expand_query()` | 扩展搜索query |
-| `search_by_text()` | 按文字描述搜索图像 |
-| `search_by_image()` | 按参考图片搜索相似图像 |
-| `start_web()` | 启动 Web 服务 |
-
-## 快速开始
-
-### 环境要求
-
-- Python 3.8+
-- PyTorch
-- transformers
-- Flask
-
-### 安装依赖
+在刚才的黑色窗口（cmd）里，**依次**复制粘贴下面两行命令，每行回车执行：
 
 ```bash
-pip install torch transformers flask numpy pillow
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
 ```
-
-### 构建图像索引
-
-```python
-from image_search import build_index
-
-# 扫描图片文件夹并构建索引
-build_index("path/to/your/images", "image_index.pkl")
-```
-
-### 命令行搜索
-
-```python
-from image_search import interactive_cli
-
-interactive_cli("image_index.pkl")
-```
-
-### 启动 Web 服务
-
-```python
-from image_search import start_web
-
-start_web("image_index.pkl", port=5000)
-```
-
-或使用提供的启动脚本：
 
 ```bash
-# Windows
-start.bat
-
-# 或直接运行
-python start_web.py
+pip install open_clip_torch transformers pillow numpy faiss-cpu flask deep-translator
 ```
 
-## 使用示例
+> 每行命令执行需要几分钟，看到 "Successfully installed" 就是成功了
 
-### 按文字描述搜索
+### 第三步：准备图片索引
 
-```python
-from image_search import load_index, search_by_text, print_results
+1. 找到下载的文件夹，双击 `build.bat`
+2. 会弹出窗口让你选择图片文件夹（就是你想搜索的照片所在的文件夹）
+3. 等待进度条走完（第一次会下载模型，大约 1.7GB，需要等几分钟）
 
-# 加载索引
-index_data = load_index("image_index.pkl")
+---
 
-# 搜索图片
-results = search_by_text("一只黄色的猫", index_data, top_k=5)
-print_results(results)
-```
+## 开始使用
 
-### 按图片搜索
+双击 `start.bat`，浏览器会自动打开搜索页面。
 
-```python
-from image_search import load_index, search_by_image, print_results
+- 在搜索框输入文字（比如"猫咪"），点搜索
+- 或者点"上传图片"按钮，选一张图片来搜相似的
 
-# 加载索引
-index_data = load_index("image_index.pkl")
+---
 
-# 以图搜图
-results = search_by_image("path/to/query/image.jpg", index_data, top_k=5)
-print_results(results)
-```
+## 遇到问题怎么办
 
-## 项目结构
+**提示"索引文件不存在"**  
+→ 先双击运行 `build.bat`
 
-```
-identify-image/
-├── image_search.py      # 核心搜索模块
-├── start_web.py         # Web 服务启动脚本
-├── test_search.py       # 测试脚本
-├── build.bat            # Windows 构建脚本
-├── start.bat            # Windows 启动脚本
-├── fix_pytorch.bat      # PyTorch 环境修复脚本
-└── image_index.pkl      # 图像索引文件（运行后生成）
-```
+**模型下载很慢**  
+→ 耐心等待，或者连接手机热点试试
 
-## 许可证
+**安装依赖时报错**  
+→ 确认第一步安装 Python 时勾选了 "Add Python to PATH"  
+→ 关闭 cmd 窗口重新打开再试
 
-MIT License
+**搜索结果不准确**  
+→ 换个关键词试试，或者用图片搜索
