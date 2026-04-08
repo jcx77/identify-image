@@ -14,6 +14,9 @@ os.environ["HF_ENDPOINT"] = "https://hf-mirror.com"
 os.environ["HF_HUB_ENDPOINT"] = "https://hf-mirror.com"
 os.environ["HF_HUB_DISABLE_SYMLINKS_WARNING"] = "1"
 
+# 本地模型目录（相对于 src/ 的上级，即项目根目录）
+LOCAL_MODEL_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "models")
+
 import numpy as np
 from PIL import Image, UnidentifiedImageError
 
@@ -106,12 +109,18 @@ def get_model():
             # OpenCLIP 模型
             import open_clip
             _device = "cuda" if torch.cuda.is_available() else "cpu"
-            print(f"[INFO] 加载 OpenCLIP 模型: {MODEL_NAME}")
+            # 检查本地模型文件
+            local_model_path = os.path.join(LOCAL_MODEL_DIR, "open_clip_pytorch_model.bin")
+            if os.path.exists(local_model_path):
+                pretrained = local_model_path
+                print(f"[INFO] 使用本地模型: {local_model_path}")
+            else:
+                pretrained = 'laion2b_s32b_b82k'
+                print(f"[INFO] 本地模型不存在，从网络下载: {MODEL_NAME}")
             print(f"[INFO] 设备: {_device}")
-            # laion/CLIP-ViT-L-14-laion2B-s32B-b82K -> ViT-L-14 + laion2b_s32b_b82k
             _model, _, _processor = open_clip.create_model_and_transforms(
                 'ViT-L-14',
-                pretrained='laion2b_s32b_b82k',
+                pretrained=pretrained,
                 device=_device
             )
             _model.eval()
@@ -120,11 +129,17 @@ def get_model():
             # HuggingFace transformers 模型
             from transformers import CLIPModel, CLIPProcessor
             _device = "cuda" if torch.cuda.is_available() else "cpu"
-            print(f"[INFO] 加载模型: {MODEL_NAME}")
+            local_hf_path = os.path.join(LOCAL_MODEL_DIR, MODEL_NAME.replace("/", "_"))
+            if os.path.isdir(local_hf_path):
+                model_source = local_hf_path
+                print(f"[INFO] 使用本地模型: {local_hf_path}")
+            else:
+                model_source = MODEL_NAME
+                print(f"[INFO] 本地模型不存在，从网络下载: {MODEL_NAME}")
+                print(f"[INFO] 使用镜像: {os.environ.get('HF_ENDPOINT', 'default')}")
             print(f"[INFO] 设备: {_device}")
-            print(f"[INFO] 使用镜像: {os.environ.get('HF_ENDPOINT', 'default')}")
-            _processor = CLIPProcessor.from_pretrained(MODEL_NAME)
-            _model = CLIPModel.from_pretrained(MODEL_NAME).to(_device)
+            _processor = CLIPProcessor.from_pretrained(model_source)
+            _model = CLIPModel.from_pretrained(model_source).to(_device)
             _model.eval()
             print("[INFO] 模型加载完成")
     return _model, _processor, _device
