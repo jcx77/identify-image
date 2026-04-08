@@ -1,8 +1,6 @@
 @echo off
-set /p dir="Input image folder path: "
+for /f "delims=" %%I in ('powershell -noprofile -command "Add-Type -AssemblyName System.Windows.Forms; $f=New-Object System.Windows.Forms.FolderBrowserDialog; $f.Description='选择图片文件夹'; if($f.ShowDialog() -eq 'OK'){$f.SelectedPath}"') do set dir=%%I
 if "%dir%"=="" exit /b
-set dir=%dir:"=%
-set HF_ENDPOINT=https://hf-mirror.com
 cd /d "%~dp0src"
 python image_search.py build --dir "%dir%"
 pause
