@@ -99,6 +99,7 @@ def get_model():
     global _model, _processor, _device
     if _model is None:
         import torch
+        print("[INFO] 首次搜索需要热身，大约等待几秒就好...")
         # 根据模型名称选择加载方式
         if "laion" in MODEL_NAME.lower():
             # OpenCLIP 模型
