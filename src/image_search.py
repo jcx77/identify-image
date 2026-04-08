@@ -9,11 +9,6 @@ import pickle
 import argparse
 from pathlib import Path
 
-# 设置 Hugging Face 镜像（解决国内网络问题）
-os.environ["HF_ENDPOINT"] = "https://hf-mirror.com"
-os.environ["HF_HUB_ENDPOINT"] = "https://hf-mirror.com"
-os.environ["HF_HUB_DISABLE_SYMLINKS_WARNING"] = "1"
-
 # 本地模型目录（相对于 src/ 的上级，即项目根目录）
 LOCAL_MODEL_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "models")
 
@@ -116,6 +111,9 @@ def get_model():
                 print(f"[INFO] 使用本地模型: {local_model_path}")
             else:
                 pretrained = 'laion2b_s32b_b82k'
+                os.environ["HF_ENDPOINT"] = "https://hf-mirror.com"
+                os.environ["HF_HUB_ENDPOINT"] = "https://hf-mirror.com"
+                os.environ["HF_HUB_DISABLE_SYMLINKS_WARNING"] = "1"
                 print(f"[INFO] 本地模型不存在，从网络下载: {MODEL_NAME}")
             print(f"[INFO] 设备: {_device}")
             _model, _, _processor = open_clip.create_model_and_transforms(
@@ -135,8 +133,10 @@ def get_model():
                 print(f"[INFO] 使用本地模型: {local_hf_path}")
             else:
                 model_source = MODEL_NAME
+                os.environ["HF_ENDPOINT"] = "https://hf-mirror.com"
+                os.environ["HF_HUB_ENDPOINT"] = "https://hf-mirror.com"
+                os.environ["HF_HUB_DISABLE_SYMLINKS_WARNING"] = "1"
                 print(f"[INFO] 本地模型不存在，从网络下载: {MODEL_NAME}")
-                print(f"[INFO] 使用镜像: {os.environ.get('HF_ENDPOINT', 'default')}")
             print(f"[INFO] 设备: {_device}")
             _processor = CLIPProcessor.from_pretrained(model_source)
             _model = CLIPModel.from_pretrained(model_source).to(_device)
