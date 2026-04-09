@@ -11,6 +11,8 @@ from pathlib import Path
 
 # 本地模型目录（相对于 src/ 的上级，即项目根目录）
 LOCAL_MODEL_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "models")
+# 索引文件路径（相对于 src/ 目录）
+INDEX_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pkl", "image_index.pkl")
 
 import numpy as np
 from PIL import Image, UnidentifiedImageError
@@ -19,7 +21,6 @@ from PIL import Image, UnidentifiedImageError
 # 全局配置
 # ─────────────────────────────────────────────
 DEFAULT_IMAGE_DIR = "./images"
-INDEX_FILE = "pkl/image_index.pkl"
 
 # 模型选择
 MODEL_NAME = "OFA-Sys/chinese-clip-vit-large-patch14"
