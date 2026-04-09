@@ -22,7 +22,8 @@ DEFAULT_IMAGE_DIR = "./images"
 INDEX_FILE = "pkl/image_index.pkl"
 
 # 模型选择
-MODEL_NAME = "laion/CLIP-ViT-L-14-laion2B-s32B-b82K"
+MODEL_NAME = "OFA-Sys/chinese-clip-vit-large-patch14"
+# MODEL_NAME = "laion/CLIP-ViT-L-14-laion2B-s32B-b82K"
 # MODEL_NAME = "OFA-Sys/chinese-clip-vit-huge-patch14"
 # MODEL_NAME = "google/siglip-so400m-patch14-384"  # 需要 pip install sentencepiece protobuf
 # MODEL_NAME = "OFA-Sys/chinese-clip-vit-large-patch14"
@@ -212,7 +213,12 @@ def get_model():
             print("[INFO] 模型加载完成")
         else:
             # HuggingFace transformers 模型
-            from transformers import CLIPModel, CLIPProcessor
+            if "chinese-clip" in MODEL_NAME.lower() or "chinese_clip" in MODEL_NAME.lower():
+                from transformers import ChineseCLIPModel, ChineseCLIPProcessor
+                ModelClass, ProcessorClass = ChineseCLIPModel, ChineseCLIPProcessor
+            else:
+                from transformers import CLIPModel, CLIPProcessor
+                ModelClass, ProcessorClass = CLIPModel, CLIPProcessor
             _device = "cuda" if torch.cuda.is_available() else "cpu"
             local_hf_path = os.path.join(LOCAL_MODEL_DIR, MODEL_NAME.replace("/", "_"))
             if os.path.isdir(local_hf_path):
@@ -223,10 +229,11 @@ def get_model():
                 os.environ["HF_ENDPOINT"] = "https://hf-mirror.com"
                 os.environ["HF_HUB_ENDPOINT"] = "https://hf-mirror.com"
                 os.environ["HF_HUB_DISABLE_SYMLINKS_WARNING"] = "1"
-                print(f"[INFO] 本地模型不存在，从网络下载: {MODEL_NAME}")
+                os.environ["HF_HUB_OFFLINE"] = "1"  # 优先使用本地缓存
+                print(f"[INFO] 本地模型不存在，尝试从缓存或网络加载: {MODEL_NAME}")
             print(f"[INFO] 设备: {_device}")
-            _processor = CLIPProcessor.from_pretrained(model_source)
-            _model = CLIPModel.from_pretrained(model_source).to(_device)
+            _processor = ProcessorClass.from_pretrained(model_source)
+            _model = ModelClass.from_pretrained(model_source).to(_device)
             _model.eval()
             print("[INFO] 模型加载完成")
     return _model, _processor, _device
@@ -667,8 +674,12 @@ def search_by_text(query: str, index_data: dict, top_k: int = TOP_K) -> list[dic
     query = query.strip()
     query_len = len(query)
 
-    # ========== 翻译中文查询为英文 ==========
-    query_en = translate_to_english(query)
+    # ========== 查询语言处理 ==========
+    is_chinese_model = "chinese" in MODEL_NAME.lower()
+    if is_chinese_model:
+        query_for_model = query  # 中文模型直接用中文
+    else:
+        query_for_model = translate_to_english(query)  # 英文模型需翻译
 
     # ========== 动态权重调整 ==========
     if ENABLE_DYNAMIC_WEIGHT:
@@ -685,10 +696,10 @@ def search_by_text(query: str, index_data: dict, top_k: int = TOP_K) -> list[dic
         visual_weight = 1.0
         filename_boost = 2.0
 
-    # 查询扩展（中文原文 + 英文翻译都扩展）
+    # 查询扩展（中文原文 + 模型查询都扩展）
     expanded_queries = expand_query(query)
-    if query_en != query:
-        expanded_queries.extend(expand_query(query_en))
+    if query_for_model != query:
+        expanded_queries.extend(expand_query(query_for_model))
     search_terms = list(set(expanded_queries))
 
     # ========== 精细化文件名匹配 ==========
@@ -706,39 +717,71 @@ def search_by_text(query: str, index_data: dict, top_k: int = TOP_K) -> list[dic
             if any(term.lower() in filename.lower() for term in search_terms):
                 filename_matches[path] = 1.0
 
-    # 多查询融合（使用英文模板匹配英文CLIP模型）
+    # 多查询融合
     if ENABLE_MULTI_QUERY:
-        if IMAGE_STYLE == "illustration":
-            queries = [
-                query_en,
-                f"an illustration of {query_en}",
-                f"a drawing of {query_en}",
-                f"a painting of {query_en}",
-                f"a cartoon of {query_en}",
-            ]
-            weights = [2.5, 2.0, 1.8, 1.5, 1.5]
-        elif IMAGE_STYLE == "photo":
-            queries = [
-                query_en,
-                f"a photo of {query_en}",
-                f"a photograph of {query_en}",
-                f"a picture of {query_en}",
-            ]
-            weights = [2.5, 2.0, 1.5, 1.2]
-        else:  # mixed
-            queries = [
-                query_en,
-                f"a photo of {query_en}",
-                f"an image of {query_en}",
-                f"a picture of {query_en}",
-                f"an illustration of {query_en}",
-                f"a drawing of {query_en}",
-            ]
-            weights = [3.0, 2.5, 2.0, 1.8, 1.5, 1.5]
+        q = query_for_model
+        if is_chinese_model:
+            # 中文模型：中文模板
+            if IMAGE_STYLE == "illustration":
+                queries = [
+                    q,
+                    f"{q}的插画",
+                    f"{q}的画",
+                    f"{q}的绘画",
+                    f"{q}的卡通",
+                ]
+                weights = [2.5, 2.0, 1.8, 1.5, 1.5]
+            elif IMAGE_STYLE == "photo":
+                queries = [
+                    q,
+                    f"{q}的照片",
+                    f"{q}的摄影",
+                    f"{q}的相片",
+                ]
+                weights = [2.5, 2.0, 1.5, 1.2]
+            else:  # mixed
+                queries = [
+                    q,
+                    f"{q}的图片",
+                    f"{q}的照片",
+                    f"一张{q}的图",
+                    f"{q}的插画",
+                    f"{q}的画",
+                ]
+                weights = [3.0, 2.5, 2.0, 1.8, 1.5, 1.5]
+        else:
+            # 英文模型：英文模板
+            if IMAGE_STYLE == "illustration":
+                queries = [
+                    q,
+                    f"an illustration of {q}",
+                    f"a drawing of {q}",
+                    f"a painting of {q}",
+                    f"a cartoon of {q}",
+                ]
+                weights = [2.5, 2.0, 1.8, 1.5, 1.5]
+            elif IMAGE_STYLE == "photo":
+                queries = [
+                    q,
+                    f"a photo of {q}",
+                    f"a photograph of {q}",
+                    f"a picture of {q}",
+                ]
+                weights = [2.5, 2.0, 1.5, 1.2]
+            else:  # mixed
+                queries = [
+                    q,
+                    f"a photo of {q}",
+                    f"an image of {q}",
+                    f"a picture of {q}",
+                    f"an illustration of {q}",
+                    f"a drawing of {q}",
+                ]
+                weights = [3.0, 2.5, 2.0, 1.8, 1.5, 1.5]
 
         if DEBUG_MODE:
             print(f"[DEBUG] 原始查询: {query}")
-            print(f"[DEBUG] 翻译查询: {query_en}")
+            print(f"[DEBUG] 模型查询: {query_for_model}")
             print(f"[DEBUG] 扩展查询: {expanded_queries}")
             print(f"[DEBUG] 查询变体: {queries}")
 
@@ -782,8 +825,8 @@ def search_by_text(query: str, index_data: dict, top_k: int = TOP_K) -> list[dic
             r['score'] = r['score'] / r['count']
             del r['count']
     else:
-        query_vec = encode_text(query_en, enhance=ENABLE_QUERY_ENHANCE)
-        raw_query_vec = encode_text(query_en, enhance=False)
+        query_vec = encode_text(query_for_model, enhance=ENABLE_QUERY_ENHANCE)
+        raw_query_vec = encode_text(query_for_model, enhance=False)
         results = _run_search(query_vec, index_data, top_k)
 
     # ========== 重排序（Re-ranking） ==========
