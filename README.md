@@ -18,20 +18,30 @@
 
 ---
 
-## 安装教程（两步走）
+## 安装教程（三步走）
 
 ### 第一步：安装 Python
 
 1. 下载 Python 3.10 或更新版本：https://www.python.org/downloads/
-2. 安装时**勾选** "Add Python to PATH"（重要！）
+2. 安装时**必须勾选** "Add Python to PATH"（非常重要！不勾选后面全部会失败）
 3. 安装完成后，按 `Win + R` 键，输入 `cmd`，回车
 4. 在黑色窗口输入 `python --version`，看到版本号就成功了
 
-### 第二步：安装程序依赖
+### 第二步：安装 VC++ 运行库
+
+PyTorch 依赖微软的 Visual C++ 运行库，大部分电脑已经有了，但如果没有会导致闪退。
+
+**建议先装上，不会冲突：**
+
+下载地址：https://aka.ms/vs/17/release/vc_redist.x64.exe
+
+双击下载的文件，点"安装"，一分钟就好。
+
+### 第三步：安装程序依赖
 
 双击 `install.bat`，等待安装完成即可。
 
-> 安装需要几分钟，看到"所有依赖安装完成"就是成功了
+> 安装需要几分钟，看到 "All dependencies installed successfully" 就是成功了
 
 ---
 
@@ -52,15 +62,53 @@
 
 ---
 
-## 遇到问题怎么办
+## 常见问题
+
+### 安装阶段
+
+**双击 install.bat 没反应 / 闪退**  
+→ Python 没装好。按 `Win + R` 输入 `cmd`，回车，输入 `python --version`  
+→ 如果提示"不是内部或外部命令"，说明安装 Python 时没勾选 "Add Python to PATH"  
+→ 重新安装 Python，这次记得勾选
+
+**install.bat 提示 "VC++ Redistributable not found"**  
+→ 下载安装 VC++ 运行库：https://aka.ms/vs/17/release/vc_redist.x64.exe  
+→ 安装完后重新双击 `install.bat`
+
+**install.bat 提示 "PyTorch install failed" 或 "Install failed"**  
+→ 网络问题，检查网络连接后重试  
+→ 如果公司网络有限制，试试连手机热点
+
+**pip 提示 "不是内部或外部命令"**  
+→ 同上，Python 安装时没勾选 "Add Python to PATH"，重装 Python
+
+### 构建索引阶段
+
+**双击 build.bat 报错 "DLL 初始化例程失败" 或 "OSError: c10.dll"**  
+→ 没装 VC++ 运行库。下载安装：https://aka.ms/vs/17/release/vc_redist.x64.exe
+
+**build.bat 报错 "连接超时" / "ConnectTimeout"**  
+→ 代码会自动使用本地模型，不需要联网。如果仍然报错，检查 models/ 文件夹下是否有 `OFA-Sys_chinese-clip-vit-large-patch14` 目录
+
+**build.bat 报错 "索引文件不存在" / "FileNotFoundError"**  
+→ 检查 `src/pkl/` 文件夹是否存在，如果不存在手动创建一个
+
+**构建速度很慢**  
+→ 正常现象，每张图片需要几秒处理。2000 张图大约 2~3 小时  
+→ 只需要跑一次，之后新增图片会自动增量更新，不需要重新全部构建
+
+### 使用阶段
 
 **提示"索引文件不存在"**  
-→ 先双击运行 `build.bat`
+→ 先双击运行 `build.bat` 构建索引
 
-**安装依赖时报错**  
-→ 确认安装 Python 时勾选了 "Add Python to PATH"  
-→ 关闭窗口重新双击 `install.bat`
+**start.bat 闪退**  
+→ 同"DLL 初始化例程失败"，安装 VC++ 运行库  
+→ 或者没有装依赖，先双击 `install.bat`
+
+**浏览器没有自动打开**  
+→ 手动在浏览器地址栏输入 http://127.0.0.1:5002
 
 **搜索结果不准确**  
-→ 换个关键词试试，比如用"小猫"代替"猫"  
-→ 或者用图片搜索
+→ 换个关键词试试，比如用"小猫"代替"猫"，用"夕阳"代替"日落"  
+→ 或者用"以图搜图"功能，上传一张图片来搜相似的
