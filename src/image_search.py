@@ -9,6 +9,9 @@ import pickle
 import argparse
 from pathlib import Path
 
+# HuggingFace 离线模式（优先使用本地缓存，避免联网超时）
+os.environ.setdefault("HF_HUB_OFFLINE", "1")
+
 # 本地模型目录（相对于 src/ 的上级，即项目根目录）
 LOCAL_MODEL_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "models")
 # 索引文件路径（相对于 src/ 目录）
