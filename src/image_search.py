@@ -238,6 +238,36 @@ def encode_text(text: str, enhance: bool = True) -> np.ndarray:
         return vec.cpu().numpy().astype("float32")
 
 
+def encode_texts_batch(texts: list[str]) -> np.ndarray:
+    """批量文本编码，一次模型调用编码多个文本，返回 (N, dim) 的向量矩阵"""
+    import torch
+    model, processor, device = get_model()
+    is_openclip = "laion" in MODEL_NAME.lower()
+
+    if is_openclip:
+        import open_clip
+        tokenizer = open_clip.get_tokenizer('ViT-L-14')
+        text_tokens = tokenizer(texts).to(device)
+        with torch.no_grad():
+            text_features = model.encode_text(text_tokens)
+        vecs = torch.nn.functional.normalize(text_features, p=2, dim=-1)
+        return vecs.cpu().numpy().astype("float32")
+    else:
+        inputs = processor(text=texts, return_tensors="pt", padding=True).to(device)
+        with torch.no_grad():
+            text_features = model.get_text_features(**inputs)
+        if isinstance(text_features, torch.Tensor):
+            vecs = text_features
+        elif hasattr(text_features, 'pooler_output'):
+            vecs = text_features.pooler_output
+        elif hasattr(text_features, 'last_hidden_state'):
+            vecs = text_features.last_hidden_state[:, 0, :]
+        else:
+            vecs = text_features[0] if isinstance(text_features, (tuple, list)) else text_features
+        vecs = torch.nn.functional.normalize(vecs, p=2, dim=-1)
+        return vecs.cpu().numpy().astype("float32")
+
+
 # ─────────────────────────────────────────────
 # 索引管理（添加 path_to_idx 映射）
 # ─────────────────────────────────────────────
@@ -562,8 +592,12 @@ def search_by_text(query: str, index_data: dict, top_k: int = TOP_K) -> list[dic
             print(f"[DEBUG] 查询变体: {queries}")
 
         all_results = {}
-        for q, weight in zip(queries, weights):
-            query_vec = encode_text(q, enhance=False)
+        # 批量编码所有查询变体（一次模型调用替代多次）
+        all_query_vecs = encode_texts_batch(queries)
+        raw_query_vec = all_query_vecs[0:1]  # queries[0]=query_en，供重排序复用
+
+        for i, weight in enumerate(weights):
+            query_vec = all_query_vecs[i:i+1]
             results = _run_search(query_vec, index_data, top_k * 10)
 
             for r in results:
@@ -596,12 +630,12 @@ def search_by_text(query: str, index_data: dict, top_k: int = TOP_K) -> list[dic
             del r['count']
     else:
         query_vec = encode_text(query_en, enhance=ENABLE_QUERY_ENHANCE)
+        raw_query_vec = encode_text(query_en, enhance=False)
         results = _run_search(query_vec, index_data, top_k)
 
     # ========== 重排序（Re-ranking） ==========
     if ENABLE_RERANK and len(results) > 0:
         candidates = results[:min(RERANK_K, len(results))]
-        raw_query_vec = encode_text(query_en, enhance=False)
         reranked = rerank_candidates(raw_query_vec, candidates, index_data)
         # 融合分数 = 多查询融合分 * 0.3 + 视觉重排分 * 0.7
         for cand in reranked:
@@ -623,7 +657,11 @@ def search_by_text(query: str, index_data: dict, top_k: int = TOP_K) -> list[dic
     # 最终按相似度降序排序
     results.sort(key=lambda x: x['score'], reverse=True)
 
-    return results[:top_k]
+    final_results = results[:top_k]
+    # 仅对最终结果检查透明度（避免对所有候选图片做文件I/O）
+    for r in final_results:
+        r['has_transparency'] = _check_transparency(r['path'])
+    return final_results
 
 
 
@@ -635,7 +673,10 @@ def search_by_image(image_path: str, index_data: dict, top_k: int = TOP_K) -> li
         return []
     if vecs.ndim == 1:
         vecs = vecs.reshape(1, -1)
-    return _run_search(vecs, index_data, top_k)
+    results = _run_search(vecs, index_data, top_k)
+    for r in results:
+        r['has_transparency'] = _check_transparency(r['path'])
+    return results
 
 
 def _run_search(query_vec: np.ndarray, index_data: dict, top_k: int) -> list[dict]:
@@ -652,7 +693,7 @@ def _run_search(query_vec: np.ndarray, index_data: dict, top_k: int) -> list[dic
             "path": path,
             "score": float(score),
             "filename": os.path.basename(path),
-            "has_transparency": _check_transparency(path),
+            "has_transparency": False,
         })
     return results
 
