@@ -93,6 +93,92 @@ MMR_LAMBDA = 0.7  # MMR相关性权重（0~1，值越大越相关）
 _model = None
 _processor = None
 _device = None
+_text_vector_cache = {}  # text -> normalized numpy vector (1, dim)
+TEXT_CACHE_MAX_SIZE = 1000
+
+# ONNX 加速（可选）
+_onnx_session = None
+_onnx_tried = False  # 避免重复尝试加载失败的 ONNX
+ONNX_MODEL_PATH = os.path.join(LOCAL_MODEL_DIR, "clip_text_encoder.onnx")
+_tokenizer = None
+
+
+def get_tokenizer():
+    """独立缓存 tokenizer，ONNX 路径下不需要加载完整 PyTorch 模型"""
+    global _tokenizer
+    if _tokenizer is None:
+        import open_clip
+        _tokenizer = open_clip.get_tokenizer('ViT-L-14')
+    return _tokenizer
+
+
+def get_onnx_session():
+    """懒加载 ONNX session，不存在则尝试自动导出"""
+    global _onnx_session, _onnx_tried
+    if _onnx_session is not None:
+        return _onnx_session
+    if _onnx_tried:
+        return None
+    _onnx_tried = True
+
+    if not os.path.exists(ONNX_MODEL_PATH):
+        # 尝试自动导出
+        _auto_export_onnx()
+
+    if os.path.exists(ONNX_MODEL_PATH):
+        try:
+            import onnxruntime as ort
+            sess_options = ort.SessionOptions()
+            sess_options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+            _onnx_session = ort.InferenceSession(
+                ONNX_MODEL_PATH, sess_options, providers=["CPUExecutionProvider"]
+            )
+            print(f"[INFO] ONNX 加速已启用")
+            return _onnx_session
+        except ImportError:
+            print("[INFO] 未安装 onnxruntime，使用 PyTorch 推理（pip install onnxruntime 可加速）")
+        except Exception as e:
+            print(f"[WARN] ONNX 加载失败，回退 PyTorch: {e}")
+    return None
+
+
+def _auto_export_onnx():
+    """首次运行时自动导出文本编码器到 ONNX"""
+    try:
+        import torch
+        import onnxruntime  # noqa: F401 确认已安装
+
+        # 需要 PyTorch 模型来导出
+        model, _, _ = get_model()
+        if model is None:
+            return
+
+        print("[INFO] 首次运行，正在导出 ONNX 模型（仅需一次）...")
+
+        class TextEncoderWrapper(torch.nn.Module):
+            def __init__(self, clip_model):
+                super().__init__()
+                self.clip_model = clip_model
+            def forward(self, text_tokens):
+                return self.clip_model.encode_text(text_tokens)
+
+        wrapper = TextEncoderWrapper(model)
+        wrapper.eval()
+
+        tokenizer = get_tokenizer()
+        dummy_input = tokenizer(["a photo of a cat"])
+
+        torch.onnx.export(
+            wrapper, dummy_input, ONNX_MODEL_PATH,
+            input_names=["input"], output_names=["output"],
+            dynamic_axes={"input": {0: "batch"}, "output": {0: "batch"}},
+            opset_version=17, do_constant_folding=True, dynamo=False,
+        )
+        print(f"[INFO] ONNX 模型已导出: {ONNX_MODEL_PATH} ({os.path.getsize(ONNX_MODEL_PATH) / 1024 / 1024:.1f} MB)")
+    except ImportError:
+        pass  # onnxruntime 未安装，静默跳过
+    except Exception as e:
+        print(f"[WARN] ONNX 自动导出失败: {e}")
 
 
 def get_model():
@@ -198,31 +284,51 @@ def encode_images(image_paths: list[str]) -> np.ndarray:
 
 
 def encode_text(text: str, enhance: bool = True) -> np.ndarray:
-    """文本编码"""
-    import torch
-    model, processor, device = get_model()
-
+    """文本编码（带缓存 + ONNX 加速）"""
     is_openclip = "laion" in MODEL_NAME.lower()
 
     if is_openclip:
-        # OpenCLIP 使用 tokenizer
-        import open_clip
         if enhance:
             enhanced_text = f"a photo of {text}"
         else:
             enhanced_text = text
-        tokenizer = open_clip.get_tokenizer('ViT-L-14')
-        text_tokens = tokenizer([enhanced_text]).to(device)
-        with torch.no_grad():
-            text_features = model.encode_text(text_tokens)
-        vec = torch.nn.functional.normalize(text_features, p=2, dim=-1)
-        return vec.cpu().numpy().astype("float32")
+        # 缓存检查
+        if enhanced_text in _text_vector_cache:
+            return _text_vector_cache[enhanced_text].copy()
+        # ONNX 路径
+        session = get_onnx_session()
+        if session is not None:
+            tokenizer = get_tokenizer()
+            tokens_np = tokenizer([enhanced_text]).numpy().astype(np.int64)
+            output = session.run(None, {"input": tokens_np})[0]
+            result = output / np.linalg.norm(output, axis=-1, keepdims=True)
+            result = result.astype("float32")
+        else:
+            # PyTorch 回退
+            import torch
+            model, processor, device = get_model()
+            tokenizer = get_tokenizer()
+            text_tokens = tokenizer([enhanced_text]).to(device)
+            with torch.no_grad():
+                text_features = model.encode_text(text_tokens)
+            vec = torch.nn.functional.normalize(text_features, p=2, dim=-1)
+            result = vec.cpu().numpy().astype("float32")
+        # 写入缓存
+        if len(_text_vector_cache) >= TEXT_CACHE_MAX_SIZE:
+            _text_vector_cache.clear()
+        _text_vector_cache[enhanced_text] = result.copy()
+        return result
     else:
         # HuggingFace transformers
+        import torch
+        model, processor, device = get_model()
         if enhance and "chinese" in MODEL_NAME.lower():
             enhanced_text = f"{text}的图片"
         else:
             enhanced_text = f"a photo of {text}" if enhance else text
+        # 缓存检查
+        if enhanced_text in _text_vector_cache:
+            return _text_vector_cache[enhanced_text].copy()
         inputs = processor(text=[enhanced_text], return_tensors="pt", padding=True).to(device)
         with torch.no_grad():
             text_features = model.get_text_features(**inputs)
@@ -235,24 +341,69 @@ def encode_text(text: str, enhance: bool = True) -> np.ndarray:
         else:
             vec = text_features[0] if isinstance(text_features, (tuple, list)) else text_features
         vec = torch.nn.functional.normalize(vec, p=2, dim=-1)
-        return vec.cpu().numpy().astype("float32")
+        result = vec.cpu().numpy().astype("float32")
+        # 写入缓存
+        if len(_text_vector_cache) >= TEXT_CACHE_MAX_SIZE:
+            _text_vector_cache.clear()
+        _text_vector_cache[enhanced_text] = result.copy()
+        return result
 
 
 def encode_texts_batch(texts: list[str]) -> np.ndarray:
-    """批量文本编码，一次模型调用编码多个文本，返回 (N, dim) 的向量矩阵"""
-    import torch
-    model, processor, device = get_model()
+    """批量文本编码（带缓存），一次模型调用编码多个文本，返回 (N, dim) 的向量矩阵"""
+    # 区分已缓存和未缓存的文本
+    cached_vecs = {}
+    uncached_indices = []
+    for i, text in enumerate(texts):
+        if text in _text_vector_cache:
+            cached_vecs[i] = _text_vector_cache[text]
+        else:
+            uncached_indices.append(i)
+
+    # 全部命中缓存，直接返回
+    if not uncached_indices:
+        return np.vstack([cached_vecs[i] for i in range(len(texts))])
+
+    # 编码未缓存的文本
+    uncached_texts = [texts[i] for i in uncached_indices]
+    new_vecs = _encode_texts_batch_raw(uncached_texts)
+
+    # 写入缓存
+    if len(_text_vector_cache) + len(uncached_indices) >= TEXT_CACHE_MAX_SIZE:
+        _text_vector_cache.clear()
+    for j, idx in enumerate(uncached_indices):
+        vec = new_vecs[j:j+1]
+        _text_vector_cache[texts[idx]] = vec.copy()
+        cached_vecs[idx] = vec
+
+    return np.vstack([cached_vecs[i] for i in range(len(texts))])
+
+
+def _encode_texts_batch_raw(texts: list[str]) -> np.ndarray:
+    """批量文本编码（无缓存 + ONNX 加速），返回 (N, dim) 的向量矩阵"""
     is_openclip = "laion" in MODEL_NAME.lower()
 
     if is_openclip:
-        import open_clip
-        tokenizer = open_clip.get_tokenizer('ViT-L-14')
+        # ONNX 路径
+        session = get_onnx_session()
+        if session is not None:
+            tokenizer = get_tokenizer()
+            tokens_np = tokenizer(texts).numpy().astype(np.int64)
+            output = session.run(None, {"input": tokens_np})[0]
+            vecs = output / np.linalg.norm(output, axis=-1, keepdims=True)
+            return vecs.astype("float32")
+        # PyTorch 回退
+        import torch
+        model, processor, device = get_model()
+        tokenizer = get_tokenizer()
         text_tokens = tokenizer(texts).to(device)
         with torch.no_grad():
             text_features = model.encode_text(text_tokens)
         vecs = torch.nn.functional.normalize(text_features, p=2, dim=-1)
         return vecs.cpu().numpy().astype("float32")
     else:
+        import torch
+        model, processor, device = get_model()
         inputs = processor(text=texts, return_tensors="pt", padding=True).to(device)
         with torch.no_grad():
             text_features = model.get_text_features(**inputs)
@@ -596,9 +747,11 @@ def search_by_text(query: str, index_data: dict, top_k: int = TOP_K) -> list[dic
         all_query_vecs = encode_texts_batch(queries)
         raw_query_vec = all_query_vecs[0:1]  # queries[0]=query_en，供重排序复用
 
+        # 批量 FAISS 搜索（一次调用替代多次）
+        all_search_results = _run_search_batch(all_query_vecs, index_data, top_k * 10)
+
         for i, weight in enumerate(weights):
-            query_vec = all_query_vecs[i:i+1]
-            results = _run_search(query_vec, index_data, top_k * 10)
+            results = all_search_results[i]
 
             for r in results:
                 path = r['path']
@@ -696,6 +849,29 @@ def _run_search(query_vec: np.ndarray, index_data: dict, top_k: int) -> list[dic
             "has_transparency": False,
         })
     return results
+
+
+def _run_search_batch(query_vecs: np.ndarray, index_data: dict, top_k: int) -> list[list[dict]]:
+    """批量 FAISS 搜索：query_vecs shape (N, dim)，返回 N 个结果列表"""
+    faiss_index = index_data["faiss_index"]
+    paths = index_data["paths"]
+    k = min(top_k, len(paths))
+    scores, indices = faiss_index.search(query_vecs, k)
+    all_results = []
+    for q_idx in range(len(query_vecs)):
+        results = []
+        for score, idx in zip(scores[q_idx], indices[q_idx]):
+            if idx < 0:
+                continue
+            path = paths[idx]
+            results.append({
+                "path": path,
+                "score": float(score),
+                "filename": os.path.basename(path),
+                "has_transparency": False,
+            })
+        all_results.append(results)
+    return all_results
 
 
 def _check_transparency(image_path: str) -> bool:
