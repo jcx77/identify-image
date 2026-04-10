@@ -33,9 +33,7 @@ PyTorch 依赖微软的 Visual C++ 运行库，大部分电脑已经有了，但
 
 **建议先装上，不会冲突：**
 
-下载地址：https://aka.ms/vs/17/release/vc_redist.x64.exe
-
-双击下载的文件，点"安装"，一分钟就好。
+双击文件夹里的 `vc_redist.x64.exe`，点"安装"，一分钟就好。
 
 ### 第三步：安装程序依赖
 
@@ -72,7 +70,7 @@ PyTorch 依赖微软的 Visual C++ 运行库，大部分电脑已经有了，但
 → 重新安装 Python，这次记得勾选
 
 **install.bat 提示 "VC++ Redistributable not found"**  
-→ 下载安装 VC++ 运行库：https://aka.ms/vs/17/release/vc_redist.x64.exe  
+→ 双击文件夹里的 `vc_redist.x64.exe` 安装  
 → 安装完后重新双击 `install.bat`
 
 **install.bat 提示 "PyTorch install failed" 或 "Install failed"**  
@@ -85,7 +83,7 @@ PyTorch 依赖微软的 Visual C++ 运行库，大部分电脑已经有了，但
 ### 构建索引阶段
 
 **双击 build.bat 报错 "DLL 初始化例程失败" 或 "OSError: c10.dll"**  
-→ 没装 VC++ 运行库。下载安装：https://aka.ms/vs/17/release/vc_redist.x64.exe
+→ 没装 VC++ 运行库。双击文件夹里的 `vc_redist.x64.exe` 安装
 
 **build.bat 报错 "连接超时" / "ConnectTimeout"**  
 → 代码会自动使用本地模型，不需要联网。如果仍然报错，检查 models/ 文件夹下是否有 `OFA-Sys_chinese-clip-vit-large-patch14` 目录
