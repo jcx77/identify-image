@@ -6,8 +6,26 @@
 import os
 import sys
 import pickle
+import json
 import argparse
 from pathlib import Path
+
+# 加载 .env 文件（如果存在）
+def _load_env():
+    """加载项目根目录的 .env 文件到环境变量（不覆盖已有值）"""
+    env_file = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".env")
+    if os.path.exists(env_file):
+        try:
+            with open(env_file, encoding="utf-8") as f:
+                for line in f:
+                    line = line.strip()
+                    if line and not line.startswith("#") and "=" in line:
+                        key, value = line.split("=", 1)
+                        os.environ.setdefault(key.strip(), value.strip())
+        except Exception as e:
+            print(f"[WARN] 加载 .env 文件失败: {e}")
+
+_load_env()
 
 # HuggingFace 离线模式（优先使用本地缓存，避免联网超时）
 os.environ.setdefault("HF_HUB_OFFLINE", "1")
@@ -37,6 +55,13 @@ MODEL_NAME = "OFA-Sys/chinese-clip-vit-large-patch14"
 SUPPORTED_EXT = {".jpg", ".jpeg", ".png", ".webp"}
 TOP_K = 10
 FLASK_PORT = 5002
+BATCH_SIZE = int(os.environ.get("BATCH_SIZE", "16"))  # 图片编码批大小，OOM 时自动减半
+
+# LLM 语义理解配置（可选，不配置则走纯 CLIP 搜索）
+LLM_API_KEY = os.environ.get("LLM_API_KEY", "")
+LLM_BASE_URL = os.environ.get("LLM_BASE_URL", "https://api.deepseek.com")
+LLM_MODEL = os.environ.get("LLM_MODEL", "deepseek-chat")
+LLM_CACHE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pkl", "llm_cache.json")
 
 # 搜索增强配置
 ENABLE_MULTI_QUERY = True
@@ -82,6 +107,26 @@ SYNONYMS_EN = {
     "ocean": ["sea", "water"],
     "sky": ["cloud", "heaven"],
 }
+
+# ========== 设备选择 ==========
+def _select_device():
+    """选择推理设备：环境变量 DEVICE 可强制指定，否则自动选择 cuda > mps > cpu"""
+    import torch
+    forced = os.environ.get("DEVICE", "").strip().lower()
+    if forced:
+        if forced == "cuda" and torch.cuda.is_available():
+            return "cuda"
+        if forced == "mps" and hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
+            return "mps"
+        if forced == "cpu":
+            return "cpu"
+        print(f"[WARN] DEVICE={forced} 不可用，回退自动选择")
+    if torch.cuda.is_available():
+        return "cuda"
+    if hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
+        return "mps"
+    return "cpu"
+
 
 # ========== 优化配置 ==========
 ENABLE_DYNAMIC_WEIGHT = True  # 动态权重调整
@@ -195,7 +240,7 @@ def get_model():
         if "laion" in MODEL_NAME.lower():
             # OpenCLIP 模型
             import open_clip
-            _device = "cuda" if torch.cuda.is_available() else "cpu"
+            _device = _select_device()
             # 检查本地模型文件
             local_model_path = os.path.join(LOCAL_MODEL_DIR, "open_clip_pytorch_model.bin")
             if os.path.exists(local_model_path):
@@ -223,7 +268,7 @@ def get_model():
             else:
                 from transformers import CLIPModel, CLIPProcessor
                 ModelClass, ProcessorClass = CLIPModel, CLIPProcessor
-            _device = "cuda" if torch.cuda.is_available() else "cpu"
+            _device = _select_device()
             local_hf_path = os.path.join(LOCAL_MODEL_DIR, MODEL_NAME.replace("/", "_"))
             if os.path.isdir(local_hf_path):
                 model_source = local_hf_path
@@ -244,54 +289,105 @@ def get_model():
 
 
 # ─────────────────────────────────────────────
-# 特征提取（不变）
+# 特征提取（批量推理）
 # ─────────────────────────────────────────────
-def encode_images(image_paths: list[str]) -> np.ndarray:
-    """批量提取图片特征向量"""
+def _encode_image_batch(model, processor, device, imgs, is_openclip):
+    """编码一个 batch 的图片，OOM 时返回 None"""
     import torch
+    try:
+        if is_openclip:
+            tensors = torch.stack([processor(img) for img in imgs]).to(device)
+            with torch.inference_mode():
+                features = model.encode_image(tensors)
+            vecs = torch.nn.functional.normalize(features, p=2, dim=-1)
+            return vecs.cpu().numpy().astype("float32")
+        else:
+            inputs = processor(images=imgs, return_tensors="pt", padding=True).to(device)
+            with torch.inference_mode():
+                image_features = model.get_image_features(**inputs)
+            if isinstance(image_features, torch.Tensor):
+                vecs = image_features
+            elif hasattr(image_features, 'pooler_output'):
+                vecs = image_features.pooler_output
+            elif hasattr(image_features, 'last_hidden_state'):
+                vecs = image_features.last_hidden_state[:, 0, :]
+            else:
+                vecs = image_features[0] if isinstance(image_features, (tuple, list)) else image_features
+            vecs = torch.nn.functional.normalize(vecs, p=2, dim=-1)
+            return vecs.cpu().numpy().astype("float32")
+    except RuntimeError as e:
+        if "out of memory" in str(e).lower() or "oom" in str(e).lower():
+            return None
+        raise
+
+
+def encode_images(image_paths: list[str]) -> np.ndarray:
+    """批量提取图片特征向量（batch inference + OOM 自动降级）"""
     import time
     model, processor, device = get_model()
-    vectors = []
+    all_vectors = []
     failed = []
+    total = len(image_paths)
 
     is_openclip = "laion" in MODEL_NAME.lower()
+    batch_size = BATCH_SIZE
+    t_global_start = time.time()
+    processed = 0
 
-    for idx, path in enumerate(image_paths, 1):
-        try:
-            t_start = time.time()
-            print(f"[INFO] 处理图片 {idx}/{len(image_paths)}: {os.path.basename(path)}", end=" ")
-            img = Image.open(path).convert("RGB")
+    for batch_start in range(0, total, batch_size):
+        batch_paths = image_paths[batch_start:batch_start + batch_size]
 
-            if is_openclip:
-                # OpenCLIP 使用 processor 作为 preprocess
-                img_tensor = processor(img).unsqueeze(0).to(device)
-                with torch.no_grad():
-                    image_features = model.encode_image(img_tensor)
-                vec = torch.nn.functional.normalize(image_features, p=2, dim=-1)
-                vectors.append(vec.cpu().numpy().astype("float32")[0])
-            else:
-                # HuggingFace transformers
-                inputs = processor(images=img, return_tensors="pt").to(device)
-                with torch.no_grad():
-                    image_features = model.get_image_features(**inputs)
-                if isinstance(image_features, torch.Tensor):
-                    vec = image_features
-                elif hasattr(image_features, 'pooler_output'):
-                    vec = image_features.pooler_output
-                elif hasattr(image_features, 'last_hidden_state'):
-                    vec = image_features.last_hidden_state[:, 0, :]
+        # 阶段1：加载并预处理图片，过滤损坏文件
+        batch_imgs = []
+        batch_valid_paths = []
+        for path in batch_paths:
+            try:
+                img = Image.open(path).convert("RGB")
+                batch_imgs.append(img)
+                batch_valid_paths.append(path)
+            except Exception as e:
+                print(f"[WARN] 跳过损坏图片: {os.path.basename(path)}  ({e})")
+                failed.append(path)
+
+        if not batch_imgs:
+            continue
+
+        # 阶段2：批量推理
+        batch_vecs = _encode_image_batch(
+            model, processor, device, batch_imgs, is_openclip
+        )
+        if batch_vecs is None:
+            # OOM: 逐张降级处理
+            print(f"[WARN] 批量推理 OOM，降级为逐张处理")
+            for img, path in zip(batch_imgs, batch_valid_paths):
+                vec = _encode_image_batch(
+                    model, processor, device, [img], is_openclip
+                )
+                if vec is not None:
+                    all_vectors.append(vec[0])
                 else:
-                    vec = image_features[0] if isinstance(image_features, (tuple, list)) else image_features
-                vec = torch.nn.functional.normalize(vec, p=2, dim=-1)
-                vectors.append(vec.cpu().numpy().astype("float32")[0])
+                    print(f"[WARN] 跳过图片（内存不足）: {os.path.basename(path)}")
+                    failed.append(path)
+                processed += 1
+            batch_size = max(1, batch_size // 2)
+            print(f"[INFO] batch_size 已降至 {batch_size}")
+            continue
 
-            elapsed = time.time() - t_start
-            print(f"({elapsed:.2f}s)")
-        except Exception as e:
-            elapsed = time.time() - t_start
-            print(f"({elapsed:.2f}s) [WARN] 跳过损坏图片: {path}  ({e})")
-            failed.append(path)
-    return np.array(vectors, dtype="float32"), failed
+        for vec in batch_vecs:
+            all_vectors.append(vec)
+        processed += len(batch_valid_paths)
+
+        # 吞吐日志
+        elapsed = time.time() - t_global_start
+        speed = processed / elapsed if elapsed > 0 else 0
+        batch_end = min(batch_start + batch_size, total)
+        print(f"[INFO] 进度 {batch_end}/{total}  "
+              f"速度 {speed:.1f} 张/秒  "
+              f"已用 {elapsed:.0f}s")
+
+    if not all_vectors:
+        return np.array([], dtype="float32"), failed
+    return np.array(all_vectors, dtype="float32"), failed
 
 
 def encode_text(text: str, enhance: bool = True) -> np.ndarray:
@@ -320,7 +416,7 @@ def encode_text(text: str, enhance: bool = True) -> np.ndarray:
             model, processor, device = get_model()
             tokenizer = get_tokenizer()
             text_tokens = tokenizer([enhanced_text]).to(device)
-            with torch.no_grad():
+            with torch.inference_mode():
                 text_features = model.encode_text(text_tokens)
             vec = torch.nn.functional.normalize(text_features, p=2, dim=-1)
             result = vec.cpu().numpy().astype("float32")
@@ -341,7 +437,7 @@ def encode_text(text: str, enhance: bool = True) -> np.ndarray:
         if enhanced_text in _text_vector_cache:
             return _text_vector_cache[enhanced_text].copy()
         inputs = processor(text=[enhanced_text], return_tensors="pt", padding=True).to(device)
-        with torch.no_grad():
+        with torch.inference_mode():
             text_features = model.get_text_features(**inputs)
         if isinstance(text_features, torch.Tensor):
             vec = text_features
@@ -408,7 +504,7 @@ def _encode_texts_batch_raw(texts: list[str]) -> np.ndarray:
         model, processor, device = get_model()
         tokenizer = get_tokenizer()
         text_tokens = tokenizer(texts).to(device)
-        with torch.no_grad():
+        with torch.inference_mode():
             text_features = model.encode_text(text_tokens)
         vecs = torch.nn.functional.normalize(text_features, p=2, dim=-1)
         return vecs.cpu().numpy().astype("float32")
@@ -416,7 +512,7 @@ def _encode_texts_batch_raw(texts: list[str]) -> np.ndarray:
         import torch
         model, processor, device = get_model()
         inputs = processor(text=texts, return_tensors="pt", padding=True).to(device)
-        with torch.no_grad():
+        with torch.inference_mode():
             text_features = model.get_text_features(**inputs)
         if isinstance(text_features, torch.Tensor):
             vecs = text_features
@@ -435,11 +531,22 @@ def _encode_texts_batch_raw(texts: list[str]) -> np.ndarray:
 # ─────────────────────────────────────────────
 def scan_images(folder: str) -> list[str]:
     folder = Path(folder)
+    seen = set()
     paths = []
     for ext in SUPPORTED_EXT:
-        paths.extend(folder.rglob(f"*{ext}"))
-        paths.extend(folder.rglob(f"*{ext.upper()}"))
-    return [str(p.resolve()) for p in paths]
+        for p in folder.rglob(f"*{ext}"):
+            resolved = str(p.resolve())
+            key = os.path.normcase(resolved)
+            if key not in seen:
+                seen.add(key)
+                paths.append(resolved)
+        for p in folder.rglob(f"*{ext.upper()}"):
+            resolved = str(p.resolve())
+            key = os.path.normcase(resolved)
+            if key not in seen:
+                seen.add(key)
+                paths.append(resolved)
+    return paths
 
 
 def build_index(folder: str, index_path: str = INDEX_FILE, force: bool = False):
@@ -581,7 +688,118 @@ def expand_query(query: str) -> list[str]:
     return list(set(expanded))
 
 
-# ========== 新增：精细化文件名匹配评分 ==========
+# ─────────────────────────────────────────────
+# LLM 语义理解（可选增强）
+# ─────────────────────────────────────────────
+_llm_cache = None
+
+LLM_SYSTEM_PROMPT = """你是一个图片搜索助手。用户会输入一段文字（可能是古诗、成语、典故、抽象描述等），你需要理解其深层含义，然后输出 3~5 个简短的"可视化检索短语"，用于在图片库中搜索匹配的图片。
+
+要求：
+1. 每个短语描述一个具体的视觉画面（主体+属性+场景/动作）
+2. 用中文输出
+3. 从最具体到最宽泛排列
+4. 每行一个短语，不要编号，不要其他解释
+
+示例：
+输入：满身雪白走将来
+输出：
+一只白色的鸡在走路
+白色的公鸡
+白色家禽
+白色的鸟在行走
+雪白的动物
+
+输入：儿童急走追黄蝶
+输出：
+小孩奔跑追赶黄色蝴蝶
+儿童在菜花田里追蝴蝶
+田园里奔跑的孩子
+黄色蝴蝶飞舞
+春天的乡村田野"""
+
+
+def _load_llm_cache() -> dict:
+    """加载 LLM 缓存"""
+    global _llm_cache
+    if _llm_cache is not None:
+        return _llm_cache
+    if os.path.exists(LLM_CACHE_FILE):
+        try:
+            with open(LLM_CACHE_FILE, "r", encoding="utf-8") as f:
+                _llm_cache = json.load(f)
+        except Exception:
+            _llm_cache = {}
+    else:
+        _llm_cache = {}
+    return _llm_cache
+
+
+def _save_llm_cache():
+    """保存 LLM 缓存"""
+    if _llm_cache is None:
+        return
+    os.makedirs(os.path.dirname(LLM_CACHE_FILE), exist_ok=True)
+    try:
+        with open(LLM_CACHE_FILE, "w", encoding="utf-8") as f:
+            json.dump(_llm_cache, f, ensure_ascii=False, indent=2)
+    except Exception as e:
+        print(f"[WARN] LLM 缓存保存失败: {e}")
+
+
+def llm_understand_query(query: str) -> list[str]:
+    """调用 LLM 理解查询语义，返回 3~5 个视觉描述候选短语。
+    无 API key 或调用失败时返回空列表（降级为纯 CLIP 搜索）。"""
+    if not LLM_API_KEY:
+        return []
+
+    # 精确缓存命中
+    cache = _load_llm_cache()
+    if query in cache:
+        phrases = cache[query]
+        if DEBUG_MODE:
+            print(f"[DEBUG] LLM 缓存命中: {query} -> {phrases}")
+        return phrases
+
+    # 调用 LLM API（OpenAI 兼容格式）
+    try:
+        import urllib.request
+        import urllib.error
+
+        url = f"{LLM_BASE_URL.rstrip('/')}/v1/chat/completions"
+        payload = json.dumps({
+            "model": LLM_MODEL,
+            "messages": [
+                {"role": "system", "content": LLM_SYSTEM_PROMPT},
+                {"role": "user", "content": query}
+            ],
+            "temperature": 0.3,
+            "max_tokens": 200,
+        }).encode("utf-8")
+
+        req = urllib.request.Request(url, data=payload, headers={
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {LLM_API_KEY}",
+        })
+
+        print(f"[INFO] LLM 语义理解中: {query}")
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            result = json.loads(resp.read().decode("utf-8"))
+
+        content = result["choices"][0]["message"]["content"].strip()
+        phrases = [line.strip() for line in content.splitlines() if line.strip()]
+        phrases = phrases[:5]  # 最多 5 个
+
+        if phrases:
+            # 写入缓存
+            cache[query] = phrases
+            _save_llm_cache()
+            print(f"[INFO] LLM 理解结果: {phrases}")
+        return phrases
+
+    except Exception as e:
+        print(f"[WARN] LLM 调用失败，降级为纯 CLIP 搜索: {e}")
+        return []
 def calc_filename_match_score(filename: str, terms: list[str]) -> float:
     """
     计算文件名与搜索词组的匹配分数（0~1）
@@ -685,6 +903,9 @@ def search_by_text(query: str, index_data: dict, top_k: int = TOP_K) -> list[dic
     else:
         query_for_model = translate_to_english(query)  # 英文模型需翻译
 
+    # ========== LLM 语义理解（可选） ==========
+    llm_phrases = llm_understand_query(query)
+
     # ========== 动态权重调整 ==========
     if ENABLE_DYNAMIC_WEIGHT:
         if query_len <= 2:
@@ -782,6 +1003,12 @@ def search_by_text(query: str, index_data: dict, top_k: int = TOP_K) -> list[dic
                     f"a drawing of {q}",
                 ]
                 weights = [3.0, 2.5, 2.0, 1.8, 1.5, 1.5]
+
+        # ========== LLM 候选短语追加到查询变体 ==========
+        if llm_phrases:
+            for phrase in llm_phrases:
+                queries.append(phrase)
+                weights.append(2.5)  # LLM 候选权重与原始查询接近
 
         if DEBUG_MODE:
             print(f"[DEBUG] 原始查询: {query}")
@@ -1033,7 +1260,11 @@ async function doSearch() {
   });
   const data = await res.json();
   renderResults(data.results);
-  setStatus(`找到 ${data.results.length} 条结果（耗时 ${data.elapsed}ms）`);
+  let statusMsg = `找到 ${data.results.length} 条结果（耗时 ${data.elapsed}ms）`;
+  if (data.llm && data.llm.phrases) {
+    statusMsg += `  |  语义理解: ${data.llm.phrases.slice(0, 3).join('、')}`;
+  }
+  setStatus(statusMsg);
 }
 
 async function doImageSearch() {
@@ -1134,24 +1365,43 @@ function setStatus(msg) { document.getElementById('status').textContent = msg; }
 
 
 def kill_port(port: int):
-    """关闭占用指定端口的所有进程"""
+    """关闭占用指定端口的所有进程（跨平台）"""
     import subprocess
     try:
-        result = subprocess.run(
-            f'netstat -ano | findstr :{port}',
-            shell=True, capture_output=True, text=True
-        )
-        pids = set()
-        for line in result.stdout.splitlines():
-            parts = line.split()
-            if len(parts) >= 5 and 'LISTENING' in line:
-                pids.add(parts[-1])
-        for pid in pids:
-            subprocess.run(f'taskkill /PID {pid} /F', shell=True,
-                           capture_output=True)
-            print(f"[INFO] 已关闭占用端口 {port} 的进程 PID={pid}")
+        if sys.platform == "win32":
+            result = subprocess.run(
+                f'netstat -ano | findstr :{port}',
+                shell=True, capture_output=True, text=True
+            )
+            pids = set()
+            for line in result.stdout.splitlines():
+                parts = line.split()
+                if len(parts) >= 5 and 'LISTENING' in line:
+                    pids.add(parts[-1])
+            for pid in pids:
+                ret = subprocess.run(f'taskkill /PID {pid} /F', shell=True,
+                                     capture_output=True, text=True)
+                if ret.returncode == 0:
+                    print(f"[INFO] 已关闭占用端口 {port} 的进程 PID={pid}")
+                else:
+                    print(f"[WARN] 无法关闭 PID={pid}，请手动执行: taskkill /PID {pid} /F")
+        else:
+            result = subprocess.run(
+                ['lsof', '-ti', f':{port}'],
+                capture_output=True, text=True
+            )
+            pids = set(result.stdout.strip().splitlines())
+            for pid in pids:
+                if pid:
+                    ret = subprocess.run(['kill', '-9', pid],
+                                         capture_output=True, text=True)
+                    if ret.returncode == 0:
+                        print(f"[INFO] 已关闭占用端口 {port} 的进程 PID={pid}")
+                    else:
+                        print(f"[WARN] 无法关闭 PID={pid}，请手动执行: kill -9 {pid}")
     except Exception as e:
         print(f"[WARN] 清理端口失败: {e}")
+        print(f"[HINT] 请手动关闭占用端口 {port} 的进程")
 
 
 def start_web(index_path: str = INDEX_FILE, port: int = FLASK_PORT):
@@ -1179,7 +1429,13 @@ def start_web(index_path: str = INDEX_FILE, port: int = FLASK_PORT):
         t0 = time.time()
         results = search_by_text(query, index_data, top_k)
         elapsed = int((time.time() - t0) * 1000)
-        return jsonify({"results": results, "elapsed": elapsed})
+        # LLM 增强状态
+        llm_info = None
+        if LLM_API_KEY:
+            cache = _load_llm_cache()
+            if query in cache:
+                llm_info = {"enabled": True, "phrases": cache[query]}
+        return jsonify({"results": results, "elapsed": elapsed, "llm": llm_info})
 
     @app.route("/search/image", methods=["POST"])
     def api_image_search():

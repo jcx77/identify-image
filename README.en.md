@@ -2,6 +2,8 @@
 
 A CLIP model-based image recognition and semantic retrieval tool that supports searching for target images via text descriptions or reference images.
 
+Supports Windows and macOS.
+
 ## Features
 
 - **CLIP Model Support**: Uses OpenAI's CLIP model for feature extraction of images and text
@@ -75,11 +77,27 @@ Or use the provided startup script:
 # Windows
 start.bat
 
-# Or run directly
-python start_web.py
+# macOS / Linux
+./start.sh
 ```
 
-## Usage Examples
+## Device Selection
+
+The tool automatically selects the best device (CUDA > MPS > CPU). Override with the `DEVICE` environment variable:
+
+```bash
+DEVICE=cpu ./start.sh       # Force CPU
+DEVICE=mps ./start.sh       # Force MPS (Apple Silicon)
+DEVICE=cuda ./start.sh      # Force CUDA
+```
+
+## macOS Notes
+
+- Apple Silicon (M1/M2/M3/M4) Macs automatically use MPS acceleration
+- If you encounter `externally-managed-environment` error, create a venv first: `python3 -m venv venv && source venv/bin/activate`
+- If `faiss-cpu` fails to install via pip, use conda: `conda install -c conda-forge faiss-cpu`
+
+## Project Structure
 
 ### Search by Text Description
 
@@ -116,7 +134,11 @@ identify-image/
 ├── test_search.py       # Test script
 ├── build.bat            # Windows build script
 ├── start.bat            # Windows startup script
-├── fix_pytorch.bat      # PyTorch environment fix script
+├── install.bat          # Windows dependency installer
+├── build.sh             # macOS/Linux build script
+├── start.sh             # macOS/Linux startup script
+├── install.sh           # macOS/Linux dependency installer
+├── fix_pytorch.bat      # PyTorch environment fix script (Windows)
 └── image_index.pkl      # Image index file (generated after running)
 ```
 

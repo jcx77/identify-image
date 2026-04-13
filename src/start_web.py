@@ -30,7 +30,7 @@ def check_index():
         print("\n方式一：命令行建立索引")
         print("  python image_search.py build --dir <你的图片目录>\n")
         print("方式二：使用快速建索引脚本")
-        print("  双击运行 build_index.bat（需先创建）\n")
+        print("  运行 build.bat (Windows) 或 ./build.sh (Mac/Linux)\n")
         print("=" * 60)
         input("\n按回车键退出...")
         sys.exit(1)
