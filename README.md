@@ -228,7 +228,8 @@ start.bat
    其他服务商示例（取消注释即可使用）：
    | 服务商 | LLM_BASE_URL | LLM_MODEL |
    |--------|-------------|-----------|
-   | DeepSeek（推荐） | https://api.deepseek.com | deepseek-chat |
+   | 讯飞 one-api（公司账号，推荐） | https://one.iflytek.com/api/llm/console/chat | claude-sonnet-4-6 |
+   | DeepSeek | https://api.deepseek.com | deepseek-chat |
    | 通义千问 | https://dashscope.aliyuncs.com/compatible-mode | qwen-turbo |
    | 智谱 GLM | https://open.bigmodel.cn/api/paas | glm-4-flash |
    | OpenAI | https://api.openai.com | gpt-4o-mini |

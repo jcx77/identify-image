@@ -59,8 +59,8 @@ BATCH_SIZE = int(os.environ.get("BATCH_SIZE", "16"))  # 图片编码批大小，
 
 # LLM 语义理解配置（可选，不配置则走纯 CLIP 搜索）
 LLM_API_KEY = os.environ.get("LLM_API_KEY", "")
-LLM_BASE_URL = os.environ.get("LLM_BASE_URL", "https://api.deepseek.com")
-LLM_MODEL = os.environ.get("LLM_MODEL", "deepseek-chat")
+LLM_BASE_URL = os.environ.get("LLM_BASE_URL", "https://one.iflytek.com/api/llm/console/chat")
+LLM_MODEL = os.environ.get("LLM_MODEL", "claude-sonnet-4-6")
 LLM_CACHE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pkl", "llm_cache.json")
 
 # 搜索增强配置
