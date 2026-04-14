@@ -1246,6 +1246,11 @@ HTML_TEMPLATE = """<!DOCTYPE html>
   .fname { word-break: break-all; margin-top: 2px; }
   .empty { text-align: center; padding: 40px; color: #999; }
   #status { color: #888; font-size: 0.9rem; margin-top: 8px; }
+  .progress-wrap { display: none; margin-top: 10px; }
+  .progress-wrap.show { display: block; }
+  .progress-bar { width: 100%; height: 6px; background: #e0e0e0; border-radius: 3px; overflow: hidden; }
+  .progress-bar-inner { height: 100%; width: 0%; background: linear-gradient(90deg, #1a1a2e, #3a5ba0); border-radius: 3px; transition: width 0.5s ease; }
+  .progress-text { font-size: 0.8rem; color: #888; margin-top: 4px; }
   .pane { display: none; } .pane.active { display: block; }
   .batch-actions { background: #fff; border-radius: 8px; padding: 12px 20px; box-shadow: 0 1px 4px rgba(0,0,0,.1); margin-bottom: 16px; display: none; align-items: center; gap: 12px; }
   .batch-actions.show { display: flex; }
@@ -1279,6 +1284,10 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     </div>
 
     <div id="status">首次搜索需要热身，耐心等待一分钟</div>
+    <div class="progress-wrap" id="progress-wrap">
+      <div class="progress-bar"><div class="progress-bar-inner" id="progress-bar"></div></div>
+      <div class="progress-text" id="progress-text"></div>
+    </div>
   </div>
   <div class="batch-actions" id="batch-actions">
     <button onclick="toggleSelectAll()">全选/取消</button>
@@ -1290,6 +1299,58 @@ HTML_TEMPLATE = """<!DOCTYPE html>
   <div class="results" id="results"></div>
 </div>
 <script>
+let _progressTimer = [];
+let _isFirstSearch = true;
+
+function startProgress() {
+  const wrap = document.getElementById('progress-wrap');
+  const bar = document.getElementById('progress-bar');
+  const text = document.getElementById('progress-text');
+  wrap.classList.add('show');
+  bar.style.width = '5%';
+  text.textContent = '准备中...';
+
+  const steps = _isFirstSearch
+    ? [
+        {pct: 10, msg: '正在加载模型...', delay: 500},
+        {pct: 25, msg: '模型加载中，首次需要约30秒...', delay: 3000},
+        {pct: 40, msg: '模型加载中，请耐心等待...', delay: 8000},
+        {pct: 55, msg: '正在编码查询文本...', delay: 15000},
+        {pct: 65, msg: '正在搜索匹配图片...', delay: 10000},
+        {pct: 75, msg: '快好了，正在整理结果...', delay: 15000},
+        {pct: 85, msg: '即将完成...', delay: 15000},
+      ]
+    : [
+        {pct: 30, msg: '正在分析查询...', delay: 300},
+        {pct: 60, msg: '正在搜索匹配图片...', delay: 1000},
+        {pct: 80, msg: '正在整理结果...', delay: 1500},
+      ];
+
+  _progressTimer = [];
+  let elapsed = 0;
+  for (const step of steps) {
+    elapsed += step.delay;
+    const t = setTimeout(() => {
+      bar.style.width = step.pct + '%';
+      text.textContent = step.msg;
+    }, elapsed);
+    _progressTimer.push(t);
+  }
+}
+
+function stopProgress() {
+  _progressTimer.forEach(t => clearTimeout(t));
+  _progressTimer = [];
+  const bar = document.getElementById('progress-bar');
+  const text = document.getElementById('progress-text');
+  bar.style.width = '100%';
+  text.textContent = '完成！';
+  _isFirstSearch = false;
+  setTimeout(() => {
+    document.getElementById('progress-wrap').classList.remove('show');
+  }, 800);
+}
+
 function switchTab(name, el) {
   document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
   document.querySelectorAll('.pane').forEach(p => p.classList.remove('active'));
@@ -1301,11 +1362,13 @@ async function doSearch() {
   const q = document.getElementById('query').value.trim();
   if (!q) return;
   setStatus('搜索中...');
+  startProgress();
   const res = await fetch('/search/text', {
     method: 'POST', headers: {'Content-Type':'application/json'},
     body: JSON.stringify({query: q, top_k: 20})
   });
   const data = await res.json();
+  stopProgress();
   renderResults(data.results);
   let statusMsg = `找到 ${data.results.length} 条结果（耗时 ${data.elapsed}ms）`;
   if (data.llm && data.llm.phrases) {
@@ -1318,11 +1381,13 @@ async function doImageSearch() {
   const file = document.getElementById('img-file').files[0];
   if (!file) return;
   setStatus('分析图片中...');
+  startProgress();
   const fd = new FormData();
   fd.append('file', file);
   fd.append('top_k', 20);
   const res = await fetch('/search/image', {method:'POST', body: fd});
   const data = await res.json();
+  stopProgress();
   renderResults(data.results);
   setStatus(`找到 ${data.results.length} 条结果（耗时 ${data.elapsed}ms）`);
 }
