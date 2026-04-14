@@ -1,6 +1,6 @@
 # 本地图片搜索工具
 
-用中文直接搜索电脑里的照片，完全离线运行，不上传任何数据。
+用中文直接搜索电脑里的照片，不上传任何数据。
 
 **支持 Windows 和 macOS。**
 
@@ -210,42 +210,55 @@ start.bat
 
 默认使用 CLIP 模型直接搜索。如果你需要搜索古诗、成语、典故等抽象内容，可以配置 LLM API 来增强语义理解。
 
+支持任何兼容 OpenAI 格式的 API，包括 DeepSeek、通义千问、智谱 GLM、OpenAI、本地 Ollama 等。
+
 #### 方式一：创建 .env 文件（推荐，适合小白）
 
 1. 在项目根目录新建一个文本文件，命名为 `.env`
    - Windows：用记事本打开 `.env.example`，另存为 `.env`（注意文件类型选"所有文件"）
    - macOS：在终端运行 `cp .env.example .env`
 
-2. 编辑 `.env` 文件，填入你的 API key：
+2. 编辑 `.env` 文件，填入你的 API key 和对应的服务商配置：
    ```
    LLM_API_KEY=sk-你的密钥
    LLM_BASE_URL=https://api.deepseek.com
    LLM_MODEL=deepseek-chat
    ```
 
-3. 保存后，直接双击 `start_web.py` 或运行 `./start.sh` 即可，无需每次手动设置
+   其他服务商示例（取消注释即可使用）：
+   | 服务商 | LLM_BASE_URL | LLM_MODEL |
+   |--------|-------------|-----------|
+   | DeepSeek（推荐） | https://api.deepseek.com | deepseek-chat |
+   | 通义千问 | https://dashscope.aliyuncs.com/compatible-mode | qwen-turbo |
+   | 智谱 GLM | https://open.bigmodel.cn/api/paas | glm-4-flash |
+   | OpenAI | https://api.openai.com | gpt-4o-mini |
+   | 本地 Ollama | http://localhost:11434 | qwen2.5:7b |
 
-> 💡 DeepSeek API key 获取：访问 https://platform.deepseek.com 注册并创建 API key
+3. 保存后，直接双击 `start_web.py` 或运行 `./start.sh` 即可，无需每次手动设置
 
 #### 方式二：临时设置环境变量（适合高级用户）
 
 macOS/Linux：
 ```bash
-LLM_API_KEY=你的API密钥 ./start.sh
+LLM_API_KEY=你的API密钥 LLM_BASE_URL=https://api.deepseek.com LLM_MODEL=deepseek-chat ./start.sh
 ```
 
 Windows：
 ```cmd
 set LLM_API_KEY=你的API密钥
+set LLM_BASE_URL=https://api.deepseek.com
+set LLM_MODEL=deepseek-chat
 start.bat
 ```
 
 #### 效果说明
 
-> ✅ 不配置 API key 时，搜索行为和以前完全一样，不受任何影响
+> 不配置 API key 时，搜索行为和以前完全一样，不受任何影响
 >
-> ✅ 配置后，搜索"满身雪白走将来"会先理解为"白色的鸡"，再去匹配图片
+> 配置后，搜索"满身雪白走将来"会先理解为"白色的鸡"，再去匹配图片
 >
-> ✅ 同一查询只调用一次 API，结果会缓存到本地（`src/pkl/llm_cache.json`）
+> 同义词自动扩展：搜"叮咛"会同时搜索"叮嘱"、"嘱咐"等近义词
 >
-> ✅ 费用极低：每次查询约 200 tokens / ¥0.0003（DeepSeek 价格）
+> 同一查询只调用一次 API，结果会缓存到本地（`src/pkl/llm_cache.json`）
+>
+> 费用极低：每次查询约 200 tokens，DeepSeek 约 ¥0.0003/次

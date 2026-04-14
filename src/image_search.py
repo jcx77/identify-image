@@ -68,6 +68,7 @@ ENABLE_MULTI_QUERY = True
 ENABLE_QUERY_ENHANCE = True
 DEBUG_MODE = False
 IMAGE_STYLE = "mixed"
+MIN_SCORE_THRESHOLD = float(os.environ.get("MIN_SCORE_THRESHOLD", "0.18"))  # 低于此分数不显示
 
 # 同义词词典（中文）
 SYNONYMS = {
@@ -84,6 +85,41 @@ SYNONYMS = {
     "车": ["汽车", "车辆", "轿车"],
     "食物": ["美食", "食品", "吃的"],
     "动物": ["动物们", "生物", "小动物"],
+    # 情感 / 态度
+    "高兴": ["开心", "快乐", "喜悦", "欢乐", "愉快"],
+    "难过": ["伤心", "悲伤", "悲痛", "忧伤"],
+    "生气": ["愤怒", "发怒", "恼怒"],
+    "害怕": ["恐惧", "惊恐", "畏惧", "惊吓"],
+    "骄傲": ["自豪", "得意", "傲慢"],
+    "谦虚": ["谦逊", "虚心", "低调"],
+    # 动作 / 行为
+    "叮咛": ["叮嘱", "嘱咐", "嘱托", "交代", "告诫"],
+    "叮嘱": ["叮咛", "嘱咐", "嘱托", "交代", "告诫"],
+    "嘱咐": ["叮咛", "叮嘱", "嘱托", "交代"],
+    "奔跑": ["跑步", "飞奔", "疾跑", "奔驰"],
+    "思考": ["思索", "沉思", "深思", "冥想"],
+    "学习": ["读书", "看书", "研读", "学"],
+    "劳动": ["干活", "工作", "劳作"],
+    "玩耍": ["嬉戏", "游戏", "玩"],
+    "歌唱": ["唱歌", "歌", "唱"],
+    "舞蹈": ["跳舞", "舞", "舞蹈"],
+    # 自然 / 天气
+    "下雨": ["雨", "雨天", "降雨", "暴雨"],
+    "下雪": ["雪", "雪天", "降雪", "大雪"],
+    "太阳": ["阳光", "日", "日光", "烈日"],
+    "月亮": ["月", "明月", "月光"],
+    "星星": ["星", "星辰", "繁星"],
+    "春天": ["春", "春季", "春日"],
+    "夏天": ["夏", "夏季", "夏日"],
+    "秋天": ["秋", "秋季", "秋日"],
+    "冬天": ["冬", "冬季", "冬日"],
+    # 颜色
+    "红色": ["红", "赤", "朱红", "红色的"],
+    "蓝色": ["蓝", "碧蓝", "蔚蓝"],
+    "绿色": ["绿", "翠绿", "碧绿"],
+    "白色": ["白", "雪白", "洁白"],
+    "黑色": ["黑", "漆黑", "乌黑"],
+    "黄色": ["黄", "金黄", "橙黄"],
 }
 
 # 英文同义词词典（翻译后用于扩展）
@@ -693,13 +729,14 @@ def expand_query(query: str) -> list[str]:
 # ─────────────────────────────────────────────
 _llm_cache = None
 
-LLM_SYSTEM_PROMPT = """你是一个图片搜索助手。用户会输入一段文字（可能是古诗、成语、典故、抽象描述等），你需要理解其深层含义，然后输出 3~5 个简短的"可视化检索短语"，用于在图片库中搜索匹配的图片。
+LLM_SYSTEM_PROMPT = """你是一个图片搜索助手。用户会输入一段文字（可能是古诗、成语、典故、抽象描述、或日常词汇），你需要理解其深层含义，然后输出 3~5 个简短的"可视化检索短语"，用于在图片库中搜索匹配的图片。
 
 要求：
 1. 每个短语描述一个具体的视觉画面（主体+属性+场景/动作）
 2. 用中文输出
 3. 从最具体到最宽泛排列
 4. 每行一个短语，不要编号，不要其他解释
+5. 如果输入词有近义词/同义词（如叮咛=叮嘱），务必在输出中覆盖这些近义词的画面
 
 示例：
 输入：满身雪白走将来
@@ -716,7 +753,15 @@ LLM_SYSTEM_PROMPT = """你是一个图片搜索助手。用户会输入一段文
 儿童在菜花田里追蝴蝶
 田园里奔跑的孩子
 黄色蝴蝶飞舞
-春天的乡村田野"""
+春天的乡村田野
+
+输入：叮咛
+输出：
+长辈叮嘱孩子
+母亲嘱咐出门的孩子
+老师叮嘱学生
+家人在门口告别叮咛
+温馨的嘱托场景"""
 
 
 def _load_llm_cache() -> dict:
@@ -1085,6 +1130,8 @@ def search_by_text(query: str, index_data: dict, top_k: int = TOP_K) -> list[dic
     results.sort(key=lambda x: x['score'], reverse=True)
 
     final_results = results[:top_k]
+    # 过滤低分结果（低于阈值不显示）
+    final_results = [r for r in final_results if r['score'] >= MIN_SCORE_THRESHOLD]
     # 仅对最终结果检查透明度（避免对所有候选图片做文件I/O）
     for r in final_results:
         r['has_transparency'] = _check_transparency(r['path'])
@@ -1209,7 +1256,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 </style>
 </head>
 <body>
-<header>本地图片搜索工具（完全离线）</header>
+<header>本地图片搜索工具</header>
 <div class="container">
   <div class="search-box">
     <div class="tabs">
@@ -1231,7 +1278,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
       </div>
     </div>
 
-    <div id="status"></div>
+    <div id="status">首次搜索需要热身，耐心等待一分钟</div>
   </div>
   <div class="batch-actions" id="batch-actions">
     <button onclick="toggleSelectAll()">全选/取消</button>
@@ -1284,7 +1331,7 @@ function renderResults(results) {
   const el = document.getElementById('results');
   const batchEl = document.getElementById('batch-actions');
   if (!results.length) {
-    el.innerHTML = '<div class="empty">未找到相关图片</div>';
+    el.innerHTML = '<div class="empty">图库暂无可匹配的图片，试试换个关键词吧</div>';
     batchEl.classList.remove('show');
     return;
   }
