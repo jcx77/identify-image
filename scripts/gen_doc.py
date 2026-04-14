@@ -285,8 +285,10 @@ add_h1("四、技术架构")
 add_bullet("搜索模型：中文CLIP（OFA-Sys/chinese-clip-vit-large-patch14），768维向量，直接理解中文语义")
 add_bullet("向量检索：FAISS IndexFlatIP（内积相似度），支持批量检索")
 add_bullet("推理加速：ONNX Runtime（CPU上提速3~5倍），文本向量缓存（重复查询0延迟）")
-add_bullet("搜索策略：多查询变体融合 + 文件名匹配加权 + 重排序 + MMR多样性控制")
-add_bullet("Web界面：Flask + 原生HTML/CSS/JS，浏览器操作")
+add_bullet("搜索策略：多查询变体融合 + 同义词扩展（40+组） + 文件名匹配加权 + 重排序 + MMR多样性控制")
+add_bullet("语义增强：可选 LLM API（支持讯飞 one-api / DeepSeek / 通义千问等），理解古诗、成语、近义词")
+add_bullet("结果过滤：最低相似度阈值（0.18），低分结果不显示")
+add_bullet("Web界面：Flask + 原生HTML/CSS/JS，搜索进度条，浏览器操作")
 add_bullet("部署方式：本地运行，双击bat文件即可使用")
 
 # ============ 五、开发工具 ============

@@ -222,5 +222,82 @@ add_bullet("分支 feature/macos-support，commit ab33e35")
 add_bullet("发布版已同步最新改动")
 add_bullet("有未提交改动：文案优化（去掉完全离线、添加热身提示）")
 
+# ============ 2026-04-14 ============
+add_date_section("2026-04-14")
+add_kw("多模型支持, 语义理解优化, 低分过滤, 进度条, 讯飞 one-api")
+
+add_h2("一、多 LLM 模型支持")
+
+add_h3("做了什么")
+add_bullet("验证公司讯飞 one-api 平台（https://one.iflytek.com）已兼容 OpenAI 格式")
+add_bullet("测试调通 Claude Sonnet 4.6，单次搜索约 48~350 tokens")
+add_bullet(".env.example 更新为讯飞 one-api 配置示例（默认推荐）")
+add_bullet("README 新增服务商对照表，包含讯飞、DeepSeek、通义千问、智谱、OpenAI、Ollama")
+add_bullet("代码默认值改为讯飞 one-api + Claude Sonnet 4.6")
+
+add_h3("技术细节")
+add_bullet("讯飞 one-api 提供 5 个 Claude 模型：sonnet-4-6, sonnet-4-5, sonnet-4, opus-4-6, haiku-4-5")
+add_bullet("API 格式完全兼容 OpenAI，无需修改核心代码")
+add_bullet("用户只需填 LLM_API_KEY，无需配置 URL 和模型名")
+
+add_h2("二、语义理解优化（解决叮咛/叮嘱问题）")
+
+add_h3("问题")
+add_text("用户搜索'叮咛'搜不中图片，但搜'叮嘱'能搜中。原因是 CLIP 模型训练数据中'叮咛'出现频率低，语义向量偏移。")
+
+add_h3("做了什么")
+add_bullet("同义词词典从 13 组扩充到 40+ 组，覆盖情感、动作、自然、颜色等类别")
+add_bullet("新增'叮咛'='叮嘱/嘱咐/嘱托/交代/告诫'等映射")
+add_bullet("优化 LLM system prompt，增加近义词扩展要求和'叮咛'示例")
+add_bullet("搜索时自动扩展同义词，任一变体匹配到就会出结果")
+
+add_h3("匹配度逻辑说明")
+add_bullet("CLIP 把文本和图片都编码为 768 维向量")
+add_bullet("计算余弦相似度（内积），分数范围 0~1，通常 0.15~0.35")
+add_bullet("分数 >0.25 算比较好的匹配，>0.18 显示结果")
+
+add_h2("三、低分结果过滤")
+
+add_h3("做了什么")
+add_bullet("新增 MIN_SCORE_THRESHOLD=0.18（可通过环境变量调整）")
+add_bullet("低于阈值的结果不显示，避免无关图片干扰")
+add_bullet("无结果时前端提示：'图库暂无可匹配的图片，试试换个关键词吧'")
+
+add_h2("四、搜索进度条")
+
+add_h3("背景")
+add_text("首次搜索需要加载模型（约 30~60 秒），用户不知道进度以为卡死。")
+
+add_h3("做了什么")
+add_bullet("前端新增进度条组件（CSS + JS 动画）")
+add_bullet("首次搜索：7 步推进（加载模型→编码文本→搜索匹配→整理结果），覆盖约 60 秒")
+add_bullet("后续搜索：3 步快速推进，约 3 秒完成")
+add_bullet("搜索完成后进度条自动隐藏")
+
+add_h3("技术细节")
+add_bullet("用 setTimeout 链式调用，每步延迟不同")
+add_bullet("_isFirstSearch 标志区分首次和后续搜索")
+add_bullet("进度条宽度用 CSS transition 平滑过渡")
+
+add_h2("五、Git 提交记录")
+
+add_h3("提交历史")
+add_bullet("8c1dd2c: [功能] 多模型支持 + 语义理解优化 + 低分过滤")
+add_bullet("a46a13e: [配置] 默认使用讯飞 one-api + Claude Sonnet 4.6")
+add_bullet("a418ec5: [优化] 搜索时显示进度条和状态提示")
+
+add_h2("六、发布版同步")
+
+add_h3("做了什么")
+add_bullet("同步 3 个文件到 D:\\IdentifyImage_发布版：src/image_search.py, README.md, .env.example")
+add_bullet("验证：.env（私人配置）不在发布版中")
+
+# --- 当前状态 ---
+add_h2("当前状态")
+add_bullet("分支 feature/macos-support，最新 commit: a418ec5")
+add_bullet("所有功能已实现并测试通过")
+add_bullet("发布版已同步最新改动")
+add_bullet("未 push 到远程（等用户手动 push）")
+
 doc.save("D:/IdentifyImage_开发日志.docx")
 print("Done: D:/IdentifyImage_开发日志.docx")
