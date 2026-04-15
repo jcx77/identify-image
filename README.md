@@ -47,36 +47,61 @@ PyTorch 依赖微软的 Visual C++ 运行库，大部分电脑已经有了，但
 
 ### macOS
 
+> ⚠️ **重要提示：** 请不要把本工具文件夹放在「桌面」或「下载」目录，macOS 对这些位置有额外的权限限制，可能导致运行失败。建议放在「文稿」（Documents）或用户主目录下。
+
 #### 第一步：安装 Python
 
-推荐用 Homebrew 安装：
+推荐用 Homebrew 安装（打开终端粘贴以下命令）：
+
 ```bash
 brew install python
 ```
-或从 https://www.python.org/downloads/ 下载安装。
 
-安装后打开终端（Terminal），输入 `python3 --version` 验证。
+没有 Homebrew？先装 Homebrew：
 
-#### 第二步：安装程序依赖
-
-在终端中进入项目目录，运行：
 ```bash
-chmod +x install.sh
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+```
+
+或者从 https://www.python.org/downloads/ 下载安装包。
+
+安装后验证：
+
+```bash
+python3 --version
+```
+
+看到版本号（如 `Python 3.12.x`）就是成功了。
+
+#### 第二步：开放脚本权限
+
+macOS 默认不允许运行下载的脚本文件，需要手动开权限。在终端中进入工具目录：
+
+```bash
+cd /你的路径/IdentifyImage
+chmod +x install.sh build.sh start.sh
+```
+
+> 💡 **快捷方法：** 在终端输入 `cd `（cd 后面有个空格），然后把文件夹从 Finder 直接拖进终端窗口，回车即可进入目录。
+
+#### 第三步：安装程序依赖
+
+```bash
 ./install.sh
 ```
 
 > macOS 不需要安装 VC++ 运行库
 >
-> Apple Silicon (M1/M2/M3/M4) 的 Mac 会自动使用 MPS 加速，无需额外配置
+> Apple Silicon（M1/M2/M3/M4）会自动使用 MPS 加速，无需额外配置
 >
-> 如果遇到 `externally-managed-environment` 错误（PEP 668），说明系统 Python 不允许直接 pip install，请先创建虚拟环境：
+> 如果遇到 `externally-managed-environment` 错误，先创建虚拟环境：
 > ```bash
 > python3 -m venv venv
 > source venv/bin/activate
 > ./install.sh
 > ```
 >
-> 如果 faiss-cpu 安装失败，可以用 conda 安装：
+> 如果 faiss-cpu 安装失败，可以用 conda：
 > ```bash
 > conda install -c conda-forge faiss-cpu
 > ```
@@ -89,10 +114,15 @@ chmod +x install.sh
 
 **Windows：** 双击 `build.bat`，选择你的图片文件夹，等待索引构建完成。
 
-**macOS：** 在终端运行：
+**macOS：** 在终端运行（首次需要授权文件夹访问，点"允许"即可）：
+
 ```bash
 ./build.sh
-# 或直接指定路径
+```
+
+或直接指定路径：
+
+```bash
 ./build.sh /path/to/your/photos
 ```
 
@@ -103,9 +133,12 @@ chmod +x install.sh
 **Windows：** 双击 `start.bat`，浏览器会自动打开搜索页面。
 
 **macOS：** 在终端运行：
+
 ```bash
 ./start.sh
 ```
+
+浏览器会自动打开 http://127.0.0.1:5002，如果没有自动打开，手动访问这个地址。
 
 - 在搜索框输入中文（比如"猫咪"、"日落"），点搜索
 - 或者点"以图搜图"，上传一张图片来搜相似的
@@ -132,20 +165,40 @@ chmod +x install.sh
 **pip 提示 "不是内部或外部命令"**  
 → 同上，Python 安装时没勾选 "Add Python to PATH"，重装 Python
 
-**macOS 提示 `externally-managed-environment`**  
-→ 这是 PEP 668 限制，Homebrew Python 默认不允许直接 pip install  
+**macOS 提示 `externally-managed-environment`**
+→ 这是 PEP 668 限制，Homebrew Python 默认不允许直接 pip install
 → 解决方案：创建虚拟环境后再安装
+
 ```bash
 python3 -m venv venv
 source venv/bin/activate
 ./install.sh
 ```
 
-**macOS 提示 `permission denied`**  
-→ 运行 `chmod +x *.sh` 给脚本添加执行权限
+**macOS 提示 `permission denied`**
+→ 在终端进入工具目录，运行：
 
-**faiss-cpu 安装失败（macOS）**  
-→ 用 conda 安装：`conda install -c conda-forge faiss-cpu`
+```bash
+chmod +x install.sh build.sh start.sh
+```
+
+**macOS 弹出"终端想要访问文稿/桌面/下载"**
+→ 点"好"或"允许"，这是 macOS 的隐私保护，需要授权才能读取图片文件夹
+→ 如果不小心点了"不允许"，去「系统设置 → 隐私与安全性 → 文件和文件夹」里重新开启
+
+**macOS 构建索引时 Segmentation fault**
+→ Apple Silicon 上可能出现，尝试强制使用 CPU：
+
+```bash
+DEVICE=cpu ./build.sh /path/to/your/photos
+```
+
+**faiss-cpu 安装失败（macOS）**
+→ 用 conda 安装：
+
+```bash
+conda install -c conda-forge faiss-cpu
+```
 
 ### 构建索引阶段
 
