@@ -4,6 +4,13 @@ set -e
 # Determine script directory
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
+# Use python3 on macOS, python on others
+if command -v python3 &>/dev/null; then
+    PYTHON=python3
+else
+    PYTHON=python
+fi
+
 # Folder selection
 if [ -n "$1" ]; then
     dir="$1"
@@ -32,4 +39,4 @@ echo "Selected folder: $dir"
 read -p "Press Enter to confirm, or Ctrl+C to cancel..."
 
 cd "$SCRIPT_DIR/src"
-python image_search.py build --dir "$dir"
+KMP_DUPLICATE_LIB_OK=TRUE $PYTHON image_search.py build --dir "$dir"

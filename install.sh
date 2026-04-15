@@ -6,16 +6,25 @@ echo "  Installing dependencies, please wait..."
 echo "============================================================"
 echo ""
 
+# Use python3 on macOS, python on others
+if command -v python3 &>/dev/null; then
+    PYTHON=python3
+    PIP="$PYTHON -m pip"
+else
+    PYTHON=python
+    PIP="$PYTHON -m pip"
+fi
+
 # Detect OS
 OS="$(uname -s)"
 
 echo "[1/3] Installing PyTorch..."
 if [ "$OS" = "Darwin" ]; then
     # macOS: default install (includes MPS support on Apple Silicon)
-    pip install torch torchvision
+    $PIP install torch torchvision
 else
     # Linux: CPU-only version
-    pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+    $PIP install torch torchvision --index-url https://download.pytorch.org/whl/cpu
 fi
 
 if [ $? -ne 0 ]; then
@@ -26,7 +35,7 @@ fi
 
 echo ""
 echo "[2/3] Installing core dependencies..."
-pip install transformers pillow numpy faiss-cpu flask
+$PIP install transformers pillow numpy faiss-cpu flask
 
 if [ $? -ne 0 ]; then
     echo ""
@@ -37,7 +46,7 @@ fi
 
 echo ""
 echo "[3/3] Installing optional dependencies (onnxruntime)..."
-pip install onnxruntime || {
+$PIP install onnxruntime || {
     echo ""
     echo "[WARN] onnxruntime install failed. This is optional."
     echo "       The tool will use PyTorch for inference (slightly slower)."

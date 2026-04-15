@@ -56,6 +56,8 @@ SUPPORTED_EXT = {".jpg", ".jpeg", ".png", ".webp"}
 TOP_K = 10
 FLASK_PORT = 5002
 BATCH_SIZE = int(os.environ.get("BATCH_SIZE", "16"))  # 图片编码批大小，OOM 时自动减半
+# MPS 设备自动降低 batch size（避免 segfault）
+_MPS_BATCH_SIZE = int(os.environ.get("MPS_BATCH_SIZE", "4"))
 
 # LLM 语义理解配置（可选，不配置则走纯 CLIP 搜索）
 LLM_API_KEY = os.environ.get("LLM_API_KEY", "")
@@ -68,7 +70,8 @@ ENABLE_MULTI_QUERY = True
 ENABLE_QUERY_ENHANCE = True
 DEBUG_MODE = False
 IMAGE_STYLE = "mixed"
-MIN_SCORE_THRESHOLD = float(os.environ.get("MIN_SCORE_THRESHOLD", "0.18"))  # 低于此分数不显示
+MIN_SCORE_THRESHOLD = float(os.environ.get("MIN_SCORE_THRESHOLD", "0.15"))  # 绝对最低分
+SCORE_DROP_RATIO = float(os.environ.get("SCORE_DROP_RATIO", "0.6"))  # 相对最高分的最低比例
 
 # 同义词词典（中文）
 SYNONYMS = {
@@ -76,6 +79,8 @@ SYNONYMS = {
     "猫": ["猫咪", "小猫", "猫猫", "喵"],
     "狗": ["狗狗", "小狗", "犬", "汪"],
     "人": ["人物", "人像", "角色", "人类"],
+    "男人": ["男性", "男子", "男士", "男生"],
+    "女人": ["女性", "女子", "女士", "女生"],
     "风景": ["景色", "自然", "山水", "风光"],
     "房子": ["建筑", "房屋", "屋子", "楼房"],
     "女孩": ["女生", "少女", "女性", "姑娘"],
@@ -366,7 +371,7 @@ def encode_images(image_paths: list[str]) -> np.ndarray:
     total = len(image_paths)
 
     is_openclip = "laion" in MODEL_NAME.lower()
-    batch_size = BATCH_SIZE
+    batch_size = _MPS_BATCH_SIZE if device == "mps" else BATCH_SIZE
     t_global_start = time.time()
     processed = 0
 
@@ -707,10 +712,25 @@ def translate_to_english(text: str) -> str:
 def expand_query(query: str) -> list[str]:
     expanded = [query]
     # 中文同义词扩展
-    for key, synonyms in SYNONYMS.items():
-        if key in query:
-            for syn in synonyms:
-                expanded.append(query.replace(key, syn))
+    # 先找出所有在 query 中匹配的词典 key，按长度降序
+    matched_keys = sorted(
+        [key for key in SYNONYMS if key in query],
+        key=len, reverse=True
+    )
+    # 记录已被覆盖的字符位置，避免短词替换长词内部的子串
+    covered = set()
+    for key in matched_keys:
+        start = query.find(key)
+        if start == -1:
+            continue
+        key_positions = set(range(start, start + len(key)))
+        # 如果这个 key 的位置已经被更长的词覆盖，跳过
+        if key_positions & covered:
+            continue
+        covered |= key_positions
+        for syn in SYNONYMS[key]:
+            expanded.append(query.replace(key, syn, 1))
+
     if len(query) > 2:
         for pattern, replacement in [("的", ""), ("一只", ""), ("一个", ""), ("一张", "")]:
             if pattern in query:
@@ -1130,8 +1150,20 @@ def search_by_text(query: str, index_data: dict, top_k: int = TOP_K) -> list[dic
     results.sort(key=lambda x: x['score'], reverse=True)
 
     final_results = results[:top_k]
-    # 过滤低分结果（低于阈值不显示）
-    final_results = [r for r in final_results if r['score'] >= MIN_SCORE_THRESHOLD]
+    # 动态过滤低分结果：绝对阈值 + 分数断层检测
+    if final_results:
+        max_score = final_results[0]['score']
+        abs_threshold = max(MIN_SCORE_THRESHOLD, max_score * SCORE_DROP_RATIO)
+        # 分数断层检测：如果相邻结果分数跳跃超过最高分的 10%，截断
+        gap_threshold = max_score * 0.10
+        cut_idx = len(final_results)
+        for i in range(1, len(final_results)):
+            if final_results[i - 1]['score'] - final_results[i]['score'] > gap_threshold:
+                cut_idx = i
+                break
+        final_results = final_results[:cut_idx]
+        # 再用绝对阈值兜底
+        final_results = [r for r in final_results if r['score'] >= abs_threshold]
     # 仅对最终结果检查透明度（避免对所有候选图片做文件I/O）
     for r in final_results:
         r['has_transparency'] = _check_transparency(r['path'])
