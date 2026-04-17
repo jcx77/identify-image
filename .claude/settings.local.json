@@ -1,7 +1,31 @@
 {
   "permissions": {
     "allow": [
-      "Bash(python:*)"
+      "Bash(python:*)",
+      "Bash(pip show:*)",
+      "Bash(pip install:*)",
+      "Bash(PYTHONIOENCODING=utf-8 python scripts/export_onnx.py)",
+      "Bash(ls src/pkl/)",
+      "Bash(ls pkl/)",
+      "Bash(HF_HUB_OFFLINE=1 PYTHONIOENCODING=utf-8 python src/image_search.py build --dir \"C:\\\\Users\\\\cswang12\\\\Desktop\\\\AI电子课本\\\\脚本配图\" --force)",
+      "Bash(bash -n install.sh)",
+      "Bash(bash -n build.sh)",
+      "Bash(bash -n start.sh)",
+      "Bash(bash -n scripts/fix_pytorch.sh)",
+      "Bash(ls:*)",
+      "Bash(export LLM_API_KEY=\"sk-7d90edf86fe44159a5675af83dcb43f4\")",
+      "Bash(git commit:*)",
+      "Bash(cp \"D:/ccWork/IdentifyImage/src/image_search.py\" \"D:/IdentifyImage_发布版/src/image_search.py\")",
+      "Bash(cp \"D:/ccWork/IdentifyImage/README.md\" \"D:/IdentifyImage_发布版/README.md\")",
+      "Bash(cp \"D:/ccWork/IdentifyImage/.env.example\" \"D:/IdentifyImage_发布版/.env.example\")",
+      "Bash(taskkill /F /IM python.exe)",
+      "Bash(taskkill //F //IM python.exe)",
+      "Bash(cp \"D:/ccWork/IdentifyImage/build.sh\" \"D:/IdentifyImage_发布版/build.sh\")",
+      "Bash(cp \"D:/ccWork/IdentifyImage/start.sh\" \"D:/IdentifyImage_发布版/start.sh\")",
+      "Bash(cp \"D:/ccWork/IdentifyImage/install.sh\" \"D:/IdentifyImage_发布版/install.sh\")",
+      "Bash(grep -n ' $' README.md)",
+      "Bash(awk '/^```bash/,/^```/' README.md)",
+      "Bash(grep -n '\t\\\\| $')"
     ]
   }
 }
