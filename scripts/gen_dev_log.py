@@ -64,6 +64,75 @@ run.font.size = Pt(9)
 run.font.color.rgb = RGBColor(128, 128, 128)
 doc.add_paragraph()
 
+# ============ 2026-04-19 ============
+add_date_section("2026-04-19")
+add_kw("一键安装, Python自动安装, 简化流程, 用户体验优化")
+
+# --- 任务一 ---
+add_h2("一、一键安装脚本")
+
+add_h3("背景")
+add_text("用户反馈安装流程复杂，需要依次双击 install.bat → build.bat → start.bat，容易搞混顺序。希望简化为一键操作。")
+
+add_h3("做了什么")
+add_bullet("新增 setup.bat（Windows）和 setup.command（macOS）")
+add_bullet("删除原有分步脚本：install.bat/sh、build.bat/sh、start.bat/sh")
+add_bullet("setup 脚本合并所有步骤：检测 Python → 安装依赖 → 选择文件夹 → 构建索引 → 启动服务")
+add_bullet("macOS 使用 osascript 调出系统文件夹选择对话框，体验和 Windows 一致")
+add_bullet("自动处理 macOS PEP 668 限制（创建虚拟环境）")
+
+add_h3("技术细节")
+add_bullet("Windows: PowerShell FolderBrowserDialog 选择文件夹")
+add_bullet("macOS: osascript 'choose folder' 调出系统对话框")
+add_bullet("setup.command 已设置可执行权限，Finder 中可直接双击")
+add_bullet("再次运行时自动跳过已安装的依赖，直接启动服务")
+
+add_h2("二、Python 自动安装")
+
+add_h3("背景")
+add_text("用户需要手动下载安装 Python，对小白用户门槛较高。希望脚本自动检测并安装 Python。")
+
+add_h3("做了什么")
+add_bullet("Windows: 使用 winget 自动安装 Python 3.12（Win10/11 内置）")
+add_bullet("macOS: 自动安装 Homebrew（如未安装）+ Python")
+add_bullet("安装后自动刷新环境变量，无需重启终端")
+add_bullet("如果自动安装失败，给出清晰的手动安装提示")
+
+add_h3("技术细节")
+add_bullet("Windows: winget install Python.Python.3.12 --accept-source-agreements")
+add_bullet("macOS: 检测 brew 命令，不存在则自动运行 Homebrew 安装脚本")
+add_bullet("macOS: Apple Silicon 自动添加 /opt/homebrew/bin 到 PATH")
+add_bullet("Windows: 通过注册表读取 PATH 并刷新当前会话")
+
+add_h2("三、文档精简与优化")
+
+add_h3("做了什么")
+add_bullet("删除「技术特点」章节，避免技术细节干扰用户")
+add_bullet("安装说明精简为一键操作，删除分步安装章节")
+add_bullet("新增「安装过程中可能需要的授权操作」提示框")
+add_bullet("Windows: UAC 授权、文件夹选择")
+add_bullet("macOS: 首次打开授权、密码输入、文件夹选择、隐私授权")
+add_bullet("macOS 文件夹选择步骤添加「文件夹路径需要是英文命名」提示")
+
+add_h3("为什么这样做")
+add_text("用户看到授权弹窗时不会感到意外，知道这是正常流程，减少疑惑和放弃率。")
+
+add_h2("四、Git 提交记录")
+
+add_h3("提交历史")
+add_bullet("9de002a: [简化] 一键安装脚本替代分步安装")
+add_bullet("f57ebe9: [优化] Python 自动安装 + 精简文档")
+add_bullet("c62d337: [文档] 明确标注安装过程中需要的授权操作")
+add_bullet("f59d3dd: [文档] macOS 安装说明添加图片文件夹英文命名提示")
+
+add_h2("五、发布版同步")
+
+add_h3("做了什么")
+add_bullet("删除发布版中的分步脚本：install.bat/sh、build.bat/sh、start.bat/sh")
+add_bullet("新增：setup.bat、setup.command")
+add_bullet("更新：README.md（一键安装说明 + 授权操作提示）")
+add_bullet("验证：发布版文件夹只保留必要文件")
+
 # ============ 2026-04-11 ~ 04-12 ============
 add_date_section("2026-04-11 ~ 2026-04-12")
 add_kw("macOS支持, 跨平台, 批量推理, 图片去重, LLM语义理解, CLIP搜索")
@@ -294,7 +363,7 @@ add_bullet("验证：.env（私人配置）不在发布版中")
 
 # --- 当前状态 ---
 add_h2("当前状态")
-add_bullet("分支 feature/macos-support，最新 commit: a418ec5")
+add_bullet("分支 feature/macos-support，最新 commit: f59d3dd")
 add_bullet("所有功能已实现并测试通过")
 add_bullet("发布版已同步最新改动")
 add_bullet("未 push 到远程（等用户手动 push）")
