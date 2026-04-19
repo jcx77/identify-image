@@ -162,30 +162,51 @@ end tell' 2>/dev/null)
 
 if [ -z "$DIR" ]; then
     echo ""
-    echo "[WARN] 未选择文件夹，跳过索引构建"
-    echo "稍后可以运行 ./build.sh 手动构建"
-else
+    echo "============================================================"
+    echo "[ERROR] 未选择文件夹，无法继续"
+    echo "============================================================"
     echo ""
-    echo "已选择文件夹: $DIR"
+    echo "首次使用必须选择图片文件夹来构建索引"
+    echo "请重新运行 setup.command 并选择文件夹"
     echo ""
-    echo "开始构建索引（这可能需要较长时间，请耐心等待）..."
-
-    cd src
-    $PYTHON image_search.py build --dir "$DIR"
-
-    if [ $? -ne 0 ]; then
-        echo ""
-        echo "[ERROR] 索引构建失败"
-        echo "请检查文件夹路径是否正确，或稍后手动运行 ./build.sh"
-        cd ..
-        read -p "按回车退出..."
-        exit 1
-    fi
-
-    cd ..
-    echo ""
-    echo "索引构建完成！"
+    echo "============================================================"
+    read -p "按回车退出..."
+    exit 1
 fi
+
+echo ""
+echo "已选择文件夹: $DIR"
+echo ""
+echo "开始构建索引（这可能需要较长时间，请耐心等待）..."
+
+cd src
+$PYTHON image_search.py build --dir "$DIR"
+
+if [ $? -ne 0 ]; then
+    echo ""
+    echo "============================================================"
+    echo "[ERROR] 索引构建失败"
+    echo "============================================================"
+    echo ""
+    echo "可能的原因："
+    echo "  1. 文件夹路径包含中文或特殊字符"
+    echo "     解决：选择路径为纯英文的文件夹"
+    echo ""
+    echo "  2. 文件夹中没有图片文件"
+    echo "     解决：选择包含图片的文件夹"
+    echo ""
+    echo "  3. 权限问题"
+    echo "     解决：确保对文件夹有读取权限"
+    echo ""
+    echo "============================================================"
+    cd ..
+    read -p "按回车退出..."
+    exit 1
+fi
+
+cd ..
+echo ""
+echo "索引构建完成！"
 
 # ============================================================
 # 步骤 4: 启动服务
@@ -198,13 +219,9 @@ echo "如果没有自动打开，请手动访问: http://127.0.0.1:5002"
 echo ""
 echo "按 Ctrl+C 可以停止服务"
 echo ""
-sleep 3
 
 export HF_ENDPOINT=https://hf-mirror.com
 cd src
 
-# 自动打开浏览器
-open http://127.0.0.1:5002 2>/dev/null || true
-
-# 启动服务
+# 启动服务（start_web.py 会自动打开浏览器）
 $PYTHON start_web.py

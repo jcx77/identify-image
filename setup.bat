@@ -96,9 +96,17 @@ for /f "delims=" %%I in ('powershell -noprofile -sta -command "Add-Type -Assembl
 
 if "%dir%"=="" (
     echo.
-    echo [WARN] 未选择文件夹，跳过索引构建
-    echo 稍后可以双击 build.bat 手动构建
-    goto :skip_build
+    echo ============================================================
+    echo [ERROR] 未选择文件夹，无法继续
+    echo ============================================================
+    echo.
+    echo 首次使用必须选择图片文件夹来构建索引
+    echo 请重新运行 setup.bat 并选择文件夹
+    echo.
+    echo ============================================================
+    cd /d "%~dp0"
+    pause
+    exit /b 1
 )
 
 echo.
@@ -110,8 +118,21 @@ python image_search.py build --dir "%dir%"
 
 if %errorlevel% neq 0 (
     echo.
+    echo ============================================================
     echo [ERROR] 索引构建失败
-    echo 请检查文件夹路径是否正确，或稍后手动运行 build.bat
+    echo ============================================================
+    echo.
+    echo 可能的原因：
+    echo   1. 缺少 VC++ 运行库（提示 DLL 错误）
+    echo      解决：双击文件夹里的 vc_redist.x64.exe 安装后重试
+    echo.
+    echo   2. 文件夹路径包含中文或特殊字符
+    echo      解决：选择路径为纯英文的文件夹
+    echo.
+    echo   3. 文件夹中没有图片文件
+    echo      解决：选择包含图片的文件夹
+    echo.
+    echo ============================================================
     cd /d "%~dp0"
     pause
     exit /b 1
@@ -120,8 +141,6 @@ if %errorlevel% neq 0 (
 cd /d "%~dp0"
 echo.
 echo 索引构建完成！
-
-:skip_build
 
 :: ============================================================
 :: 步骤 4: 启动服务
@@ -134,9 +153,28 @@ echo 如果没有自动打开，请手动访问: http://127.0.0.1:5002
 echo.
 echo 按 Ctrl+C 可以停止服务
 echo.
-timeout /t 3 >nul
 
 set HF_ENDPOINT=https://hf-mirror.com
 cd /d "%~dp0src"
-start http://127.0.0.1:5002
 python start_web.py
+if %errorlevel% neq 0 (
+    echo.
+    echo ============================================================
+    echo [ERROR] 服务启动失败
+    echo ============================================================
+    echo.
+    echo 可能的原因：
+    echo   1. 缺少 VC++ 运行库（提示 DLL 错误）
+    echo      解决：双击文件夹里的 vc_redist.x64.exe 安装
+    echo.
+    echo   2. 端口 5002 被占用
+    echo      解决：关闭占用端口的程序后重试
+    echo.
+    echo   3. 未构建索引
+    echo      解决：重新运行 setup.bat 并选择图片文件夹
+    echo.
+    echo ============================================================
+    cd /d "%~dp0"
+    pause
+    exit /b 1
+)

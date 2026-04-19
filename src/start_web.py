@@ -24,13 +24,10 @@ def check_index():
     """检查索引文件是否存在"""
     if not os.path.exists(INDEX_FILE):
         print("=" * 60)
-        print("  ⚠️  未找到图片索引文件")
+        print("  未找到图片索引文件")
         print("=" * 60)
-        print("\n请先建立索引，有两种方式：")
-        print("\n方式一：命令行建立索引")
-        print("  python image_search.py build --dir <你的图片目录>\n")
-        print("方式二：使用快速建索引脚本")
-        print("  运行 build.bat (Windows) 或 ./build.sh (Mac/Linux)\n")
+        print("\n请重新运行 setup.bat (Windows) 或 setup.command (macOS)")
+        print("并在弹出的窗口中选择图片文件夹\n")
         print("=" * 60)
         input("\n按回车键退出...")
         sys.exit(1)
