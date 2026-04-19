@@ -15,6 +15,10 @@ __pycache__/
 venv/
 env/
 
+# 发布包内嵌运行时
+python/
+packages/
+
 # IDE
 .vscode/
 .idea/
