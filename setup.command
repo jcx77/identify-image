@@ -1,0 +1,166 @@
+#!/bin/bash
+# macOS 一键安装脚本（可在 Finder 中双击运行）
+
+set -e
+
+echo "============================================================"
+echo "  本地图片搜索工具 - 一键安装向导"
+echo "============================================================"
+echo ""
+echo "本脚本将自动完成以下步骤："
+echo "  1. 检查 Python 环境"
+echo "  2. 安装所有依赖包"
+echo "  3. 选择图片文件夹并构建索引"
+echo "  4. 启动搜索服务"
+echo ""
+echo "整个过程需要 5-15 分钟（取决于网络速度和图片数量）"
+echo ""
+read -p "按回车继续..."
+
+# 获取脚本所在目录（处理 Finder 双击的情况）
+SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
+cd "$SCRIPT_DIR"
+
+# ============================================================
+# 步骤 1: 检查 Python
+# ============================================================
+echo ""
+echo "[1/4] 检查 Python 环境..."
+
+if command -v python3 &>/dev/null; then
+    PYTHON=python3
+    PIP="$PYTHON -m pip"
+elif command -v python &>/dev/null; then
+    PYTHON=python
+    PIP="$PYTHON -m pip"
+else
+    echo ""
+    echo "[ERROR] 未检测到 Python！"
+    echo ""
+    echo "请先安装 Python 3.10 或更高版本："
+    echo "  方式1: brew install python"
+    echo "  方式2: https://www.python.org/downloads/"
+    echo ""
+    read -p "按回车退出..."
+    exit 1
+fi
+
+$PYTHON --version
+echo "Python 环境正常！"
+
+# ============================================================
+# 步骤 2: 安装依赖
+# ============================================================
+echo ""
+echo "[2/4] 安装依赖包（这可能需要几分钟）..."
+echo ""
+
+# 检查是否需要虚拟环境
+if $PIP install --dry-run torch 2>&1 | grep -q "externally-managed-environment"; then
+    echo "检测到 PEP 668 限制，创建虚拟环境..."
+    if [ ! -d "venv" ]; then
+        $PYTHON -m venv venv
+    fi
+    source venv/bin/activate
+    PYTHON=python
+    PIP="$PYTHON -m pip"
+    echo "虚拟环境已激活"
+    echo ""
+fi
+
+echo "正在安装 PyTorch..."
+$PIP install torch torchvision
+
+if [ $? -ne 0 ]; then
+    echo ""
+    echo "[ERROR] PyTorch 安装失败，请检查网络连接后重试"
+    read -p "按回车退出..."
+    exit 1
+fi
+
+echo ""
+echo "正在安装其他依赖..."
+$PIP install transformers pillow numpy faiss-cpu flask
+
+if [ $? -ne 0 ]; then
+    echo ""
+    echo "[ERROR] 依赖安装失败"
+    echo "[HINT] 如果 faiss-cpu 失败，可以尝试: conda install -c conda-forge faiss-cpu"
+    read -p "按回车退出..."
+    exit 1
+fi
+
+echo ""
+echo "正在安装 onnxruntime（可选）..."
+$PIP install onnxruntime || {
+    echo ""
+    echo "[WARN] onnxruntime 安装失败（可选依赖，不影响使用）"
+}
+
+echo ""
+echo "依赖安装完成！"
+
+# ============================================================
+# 步骤 3: 构建索引
+# ============================================================
+echo ""
+echo "[3/4] 构建图片索引..."
+echo ""
+echo "请在弹出的窗口中选择你的图片文件夹"
+sleep 2
+
+# 使用 osascript 调出系统文件夹选择对话框
+DIR=$(osascript -e 'tell application "System Events"
+    activate
+    set folderPath to choose folder with prompt "选择图片文件夹"
+    return POSIX path of folderPath
+end tell' 2>/dev/null)
+
+if [ -z "$DIR" ]; then
+    echo ""
+    echo "[WARN] 未选择文件夹，跳过索引构建"
+    echo "稍后可以运行 ./build.sh 手动构建"
+else
+    echo ""
+    echo "已选择文件夹: $DIR"
+    echo ""
+    echo "开始构建索引（这可能需要较长时间，请耐心等待）..."
+
+    cd src
+    $PYTHON image_search.py build --dir "$DIR"
+
+    if [ $? -ne 0 ]; then
+        echo ""
+        echo "[ERROR] 索引构建失败"
+        echo "请检查文件夹路径是否正确，或稍后手动运行 ./build.sh"
+        cd ..
+        read -p "按回车退出..."
+        exit 1
+    fi
+
+    cd ..
+    echo ""
+    echo "索引构建完成！"
+fi
+
+# ============================================================
+# 步骤 4: 启动服务
+# ============================================================
+echo ""
+echo "[4/4] 启动搜索服务..."
+echo ""
+echo "浏览器将自动打开搜索页面"
+echo "如果没有自动打开，请手动访问: http://127.0.0.1:5002"
+echo ""
+echo "按 Ctrl+C 可以停止服务"
+echo ""
+sleep 3
+
+export HF_ENDPOINT=https://hf-mirror.com
+cd src
+
+# 自动打开浏览器
+open http://127.0.0.1:5002 2>/dev/null || true
+
+# 启动服务
+$PYTHON start_web.py
