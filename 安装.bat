@@ -20,16 +20,28 @@ if not exist "%PYTHON%" (
 echo 正在安装依赖，请稍候...
 echo.
 
-"%PYTHON%" -m pip install --no-index --find-links "%~dp0packages" torch torchvision transformers pillow numpy faiss-cpu flask onnxruntime open-clip-torch deep-translator
-if %errorlevel% neq 0 (
-    echo.
-    echo [失败] 安装失败。可能原因：
-    echo   - 缺少 VC++ 运行库：双击 vc_redist.x64.exe 安装后重试
-    echo   - packages 文件夹不完整：请重新获取安装包
-    echo.
-    pause
-    exit /b 1
-)
+set "PACKAGES=%~dp0packages"
+
+echo 安装 PyTorch...
+"%PYTHON%" -m pip install --no-index --find-links "%PACKAGES%" torch torchvision
+if %errorlevel% neq 0 goto install_failed
+
+echo 安装其他依赖...
+"%PYTHON%" -m pip install --no-index --find-links "%PACKAGES%" transformers pillow numpy faiss-cpu flask onnxruntime open-clip-torch deep-translator
+if %errorlevel% neq 0 goto install_failed
+
+goto install_success
+
+:install_failed
+echo.
+echo [失败] 安装失败。可能原因：
+echo   - 缺少 VC++ 运行库：双击 vc_redist.x64.exe 安装后重试
+echo   - packages 文件夹不完整：请重新获取安装包
+echo.
+pause
+exit /b 1
+
+:install_success
 
 echo.
 echo ============================================================
