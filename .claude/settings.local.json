@@ -28,7 +28,11 @@
       "Bash(grep -n '\t\\\\| $')",
       "Bash(chmod +x *)",
       "Bash(git rm *)",
-      "Bash(git add *)"
+      "Bash(git add *)",
+      "Bash(cp D:/ccWork/IdentifyImage/src/start_web.py \"/d/IdentifyImage_发布版/src/start_web.py\")",
+      "Bash(cp D:/ccWork/IdentifyImage/setup.bat \"/d/IdentifyImage_发布版/setup.bat\")",
+      "Bash(cp D:/ccWork/IdentifyImage/setup.command \"/d/IdentifyImage_发布版/setup.command\")",
+      "Bash(cp D:/ccWork/IdentifyImage/README.md \"/d/IdentifyImage_发布版/README.md\")"
     ]
   }
 }
