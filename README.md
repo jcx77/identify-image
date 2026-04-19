@@ -11,35 +11,28 @@
 - 自动标记透明背景的图片
 - 批量保存搜索结果
 
-## 技术特点
-
-- 中文 CLIP 模型（OFA-Sys/chinese-clip-vit-large-patch14），直接理解中文，无需翻译
-- ONNX Runtime 加速，CPU 上搜索响应约 2~3 秒
-- 文本向量缓存，重复搜索秒出结果
-- FAISS 批量检索，高效相似度搜索
-
 ---
 
 ## 安装使用
 
-只需要提前装好 Python，其余全部自动完成。
+完全自动化，无需手动操作。
 
 **Windows：**
 
-1. 安装 Python 3.10+：https://www.python.org/downloads/（安装时勾选 "Add Python to PATH"）
-2. 双击 `vc_redist.x64.exe` 安装 VC++ 运行库（没有会闪退）
-3. **双击 `setup.bat`**，按提示操作即可
+1. 双击 `vc_redist.x64.exe` 安装 VC++ 运行库（没有会闪退）
+2. **双击 `setup.bat`**，按提示操作即可
 
 **macOS：**
 
-1. 安装 Python 3.10+：`brew install python`（没有 Homebrew 先装：`/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"`）
-2. **双击 `setup.command`**，按提示操作即可
+**双击 `setup.command`**，按提示操作即可
 
 > ⚠️ macOS 请不要把工具文件夹放在「桌面」或「下载」目录，建议放在「文稿」（Documents）或用户主目录下。
 >
 > 首次双击 `setup.command` 时，macOS 可能提示"无法打开"，请右键 → 打开 → 打开。
+>
+> 首次安装时可能需要输入系统密码（用于安装 Python）。
 
-`setup` 脚本会自动完成：安装依赖 → 选择图片文件夹 → 构建索引 → 启动搜索服务。
+`setup` 脚本会自动完成：检测并安装 Python → 安装依赖 → 选择图片文件夹 → 构建索引 → 启动搜索服务。
 
 安装完成后，浏览器会自动打开 http://127.0.0.1:5002。
 
@@ -55,9 +48,8 @@
 ### 安装阶段
 
 **setup.bat / setup.command 没反应或闪退**  
-→ Python 没装好。按 `Win + R` 输入 `cmd`（Windows）或打开终端（macOS），输入 `python --version`  
-→ 如果提示"不是内部或外部命令"，说明安装 Python 时没勾选 "Add Python to PATH"（Windows）或没装 Python（macOS）  
-→ 重新安装 Python，Windows 记得勾选 "Add Python to PATH"
+→ 脚本会自动安装 Python，如果失败请检查网络连接  
+→ Windows 用户：确保系统是 Win10 或更新版本（需要 winget）
 
 **Windows 提示 "DLL 初始化例程失败" 或闪退**  
 → 没装 VC++ 运行库。双击文件夹里的 `vc_redist.x64.exe` 安装
@@ -66,11 +58,11 @@
 → 网络问题，检查网络连接后重试  
 → 如果公司网络有限制，试试连手机热点
 
-**macOS 提示 `externally-managed-environment`**  
-→ `setup.command` 会自动创建虚拟环境解决，无需手动处理
-
 **macOS 首次双击 setup.command 提示"无法打开"**  
 → 右键 → 打开 → 打开（macOS 安全机制，首次需要这样操作）
+
+**macOS 提示需要输入密码**  
+→ 这是安装 Python 时需要的系统权限，输入你的 Mac 登录密码即可
 
 **macOS 弹出"终端想要访问文稿/桌面/下载"**  
 → 点"好"或"允许"，这是 macOS 的隐私保护，需要授权才能读取图片文件夹  

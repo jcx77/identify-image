@@ -25,7 +25,10 @@
       "Bash(cp \"D:/ccWork/IdentifyImage/install.sh\" \"D:/IdentifyImage_发布版/install.sh\")",
       "Bash(grep -n ' $' README.md)",
       "Bash(awk '/^```bash/,/^```/' README.md)",
-      "Bash(grep -n '\t\\\\| $')"
+      "Bash(grep -n '\t\\\\| $')",
+      "Bash(chmod +x *)",
+      "Bash(git rm *)",
+      "Bash(git add *)"
     ]
   }
 }

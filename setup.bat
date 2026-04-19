@@ -7,7 +7,7 @@ echo   本地图片搜索工具 - 一键安装向导
 echo ============================================================
 echo.
 echo 本脚本将自动完成以下步骤：
-echo   1. 检查 Python 环境
+echo   1. 检查并安装 Python 环境（如需要）
 echo   2. 安装所有依赖包
 echo   3. 选择图片文件夹并构建索引
 echo   4. 启动搜索服务
@@ -17,22 +17,38 @@ echo.
 pause
 
 :: ============================================================
-:: 步骤 1: 检查 Python
+:: 步骤 1: 检查并安装 Python
 :: ============================================================
 echo.
 echo [1/4] 检查 Python 环境...
 python --version >nul 2>&1
 if %errorlevel% neq 0 (
     echo.
-    echo [ERROR] 未检测到 Python！
+    echo 未检测到 Python，尝试自动安装...
     echo.
-    echo 请先安装 Python 3.10 或更高版本：
-    echo https://www.python.org/downloads/
+    winget install -e --id Python.Python.3.12 --accept-source-agreements --accept-package-agreements
+    if %errorlevel% neq 0 (
+        echo.
+        echo [ERROR] 自动安装 Python 失败
+        echo 请手动下载安装：https://www.python.org/downloads/
+        echo 安装时务必勾选 "Add Python to PATH"
+        pause
+        exit /b 1
+    )
     echo.
-    echo 安装时务必勾选 "Add Python to PATH"
-    echo.
-    pause
-    exit /b 1
+    echo Python 安装完成，正在刷新环境变量...
+    :: 刷新 PATH 以识别新安装的 Python
+    for /f "tokens=2*" %%A in ('reg query "HKCU\Environment" /v PATH 2^>nul') do set "USERPATH=%%B"
+    for /f "tokens=2*" %%A in ('reg query "HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment" /v PATH 2^>nul') do set "SYSPATH=%%B"
+    set "PATH=%SYSPATH%;%USERPATH%"
+    python --version >nul 2>&1
+    if %errorlevel% neq 0 (
+        echo.
+        echo [提示] Python 已安装，但需要重启命令窗口才能生效
+        echo 请关闭此窗口后重新双击 setup.bat
+        pause
+        exit /b 0
+    )
 )
 
 python --version

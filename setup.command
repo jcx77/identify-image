@@ -8,12 +8,13 @@ echo "  本地图片搜索工具 - 一键安装向导"
 echo "============================================================"
 echo ""
 echo "本脚本将自动完成以下步骤："
-echo "  1. 检查 Python 环境"
+echo "  1. 检查并安装 Python 环境（如需要）"
 echo "  2. 安装所有依赖包"
 echo "  3. 选择图片文件夹并构建索引"
 echo "  4. 启动搜索服务"
 echo ""
 echo "整个过程需要 5-15 分钟（取决于网络速度和图片数量）"
+echo "首次安装 Python 时可能需要输入系统密码"
 echo ""
 read -p "按回车继续..."
 
@@ -22,7 +23,7 @@ SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 cd "$SCRIPT_DIR"
 
 # ============================================================
-# 步骤 1: 检查 Python
+# 步骤 1: 检查并安装 Python
 # ============================================================
 echo ""
 echo "[1/4] 检查 Python 环境..."
@@ -30,23 +31,66 @@ echo "[1/4] 检查 Python 环境..."
 if command -v python3 &>/dev/null; then
     PYTHON=python3
     PIP="$PYTHON -m pip"
+    $PYTHON --version
+    echo "Python 环境正常！"
 elif command -v python &>/dev/null; then
     PYTHON=python
     PIP="$PYTHON -m pip"
+    $PYTHON --version
+    echo "Python 环境正常！"
 else
     echo ""
-    echo "[ERROR] 未检测到 Python！"
+    echo "未检测到 Python，开始自动安装..."
     echo ""
-    echo "请先安装 Python 3.10 或更高版本："
-    echo "  方式1: brew install python"
-    echo "  方式2: https://www.python.org/downloads/"
-    echo ""
-    read -p "按回车退出..."
-    exit 1
-fi
 
-$PYTHON --version
-echo "Python 环境正常！"
+    # 检查 Homebrew
+    if ! command -v brew &>/dev/null; then
+        echo "正在安装 Homebrew（macOS 包管理器）..."
+        echo "可能需要输入系统密码，请按提示操作"
+        echo ""
+        /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+
+        if [ $? -ne 0 ]; then
+            echo ""
+            echo "[ERROR] Homebrew 安装失败"
+            echo "请检查网络连接，或手动访问 https://brew.sh 安装"
+            read -p "按回车退出..."
+            exit 1
+        fi
+
+        # 添加 Homebrew 到 PATH（Apple Silicon）
+        if [ -f "/opt/homebrew/bin/brew" ]; then
+            eval "$(/opt/homebrew/bin/brew shellenv)"
+        fi
+    fi
+
+    echo ""
+    echo "正在安装 Python 3..."
+    brew install python
+
+    if [ $? -ne 0 ]; then
+        echo ""
+        echo "[ERROR] Python 安装失败"
+        echo "请检查网络连接后重试"
+        read -p "按回车退出..."
+        exit 1
+    fi
+
+    # 重新检测 Python
+    if command -v python3 &>/dev/null; then
+        PYTHON=python3
+        PIP="$PYTHON -m pip"
+    else
+        echo ""
+        echo "[ERROR] Python 安装后仍无法检测到"
+        read -p "按回车退出..."
+        exit 1
+    fi
+
+    echo ""
+    $PYTHON --version
+    echo "Python 安装成功！"
+fi
 
 # ============================================================
 # 步骤 2: 安装依赖
